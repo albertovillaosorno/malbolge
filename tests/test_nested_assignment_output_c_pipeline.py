@@ -45,7 +45,7 @@ from tests.test_static_for_break_c_pipeline import VM
 def source(
     *, output: str = "putchar(byte = getchar());", limit: int = 3
 ) -> str:
-    """A complete C stream with source-state, selection and counted I/O."""
+    """Exercise a C stream with source-state, selection and counted I/O."""
     return (
         "#include <stdio.h>\n"
         "void stream(void) {\n"

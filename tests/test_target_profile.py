@@ -1351,7 +1351,12 @@ def test_profile_foreign_open_descriptor_rejected_before_fd_ownership(
 
 @pytest.fixture
 def borrowed_profile_streams() -> Iterator[list[BinaryIO]]:
-    """Close handles intentionally borrowed by forged stream fixtures."""
+    """Close handles intentionally borrowed by forged stream fixtures.
+
+    Yields:
+        The list of handles borrowed by the test.
+
+    """
     opened: list[BinaryIO] = []
     yield opened
     for stream in reversed(opened):

@@ -66,7 +66,7 @@ def source(predicate: str = "i == 2") -> str:
 
 
 def nested_source() -> str:
-    """The inner return must terminate both loops and the outer suffix."""
+    """Check that the inner return terminates both loops and the suffix."""
     return (
         "#include <stdio.h>\n"
         "void stream(void) {\n"

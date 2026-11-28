@@ -477,7 +477,12 @@ class _ForeignDescriptor(int):
 
 @pytest.fixture
 def borrowed_manifest_streams() -> Iterator[list[BinaryIO]]:
-    """Close duplicated file handles owned by adversarial test wrappers."""
+    """Close duplicated file handles owned by adversarial test wrappers.
+
+    Yields:
+        The list of test-owned duplicate handles.
+
+    """
     handles: list[BinaryIO] = []
     yield handles
     for handle in reversed(handles):

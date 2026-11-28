@@ -1491,7 +1491,12 @@ def test_bibliography_rejects_foreign_open_descriptor(
 
 @pytest.fixture
 def borrowed_streams() -> Iterator[list[BinaryIO]]:
-    """Close only stream handles created by adversarial test fixtures."""
+    """Close only stream handles created by adversarial test fixtures.
+
+    Yields:
+        The list of handles created by the test.
+
+    """
     opened: list[BinaryIO] = []
     yield opened
     for stream in reversed(opened):

@@ -61,7 +61,7 @@ def program(
     step: str = "++i",
     guard: str = "((~current) ^ current) == -1",
 ) -> str:
-    """A source program combining state, induction, continue and guest I/O."""
+    """Combine state, induction, continue and guest I/O in a C program."""
     source = total.source(guard, bound=3)
     original = "for (int i = 0; i < 3; ++i)"
     assert original in source

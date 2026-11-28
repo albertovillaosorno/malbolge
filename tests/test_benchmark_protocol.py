@@ -1024,7 +1024,12 @@ def test_benchmark_stream_requires_native_reader_before_foreign_hooks(
 
 @pytest.fixture
 def borrowed_benchmark_streams() -> Iterator[list[BinaryIO]]:
-    """Close duplicated descriptors owned by adversarial test wrappers."""
+    """Close duplicated descriptors owned by adversarial test wrappers.
+
+    Yields:
+        The list of test-owned duplicate stream handles.
+
+    """
     handles: list[BinaryIO] = []
     yield handles
     for handle in reversed(handles):

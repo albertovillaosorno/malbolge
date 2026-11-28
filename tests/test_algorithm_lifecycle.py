@@ -1132,7 +1132,12 @@ def test_lifecycle_forged_manifest_open_descriptor_is_rejected(
 
 @pytest.fixture
 def lifecycle_test_streams() -> Iterator[ExitStack]:
-    """Release every test-owned duplicate even when validation rejects it."""
+    """Release every test-owned duplicate even when validation rejects it.
+
+    Yields:
+        The exit stack owning test-created stream handles.
+
+    """
     with ExitStack() as streams:
         yield streams
 

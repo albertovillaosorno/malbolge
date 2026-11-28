@@ -217,7 +217,7 @@ def multi_effect_switch_fibonacci_source(
     grouped: bool = False,
     output_in_arm: bool = False,
 ) -> str:
-    """A complete recurrence with dependent C switch-local state transfers."""
+    """Exercise a recurrence with dependent C switch-local state transfers."""
     source = assigning_switch_fibonacci_source(compound=False, grouped=grouped)
     source = source.replace(
         "        unsigned selected;",
@@ -694,7 +694,7 @@ def returning_pair_source(*, loop_kind: str, selected: bool = True) -> str:
 
 
 def reference_bytes() -> bytes:
-    """Reference the bounded unsigned-C arithmetic, not compiler output."""
+    """Compute the bounded unsigned-C arithmetic independently."""
     previous, current = 1, 1
     output = bytearray()
     for _ in range(12):
@@ -2754,7 +2754,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
     def _check_unsuffixed_for_step(self, label: str, step: str) -> None:
-        """A full C recurrence uses one source-checked induction form."""
+        """Exercise a full C recurrence with source-checked induction."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ordinary_int_masked_fibonacci_source()
@@ -6828,7 +6828,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self._check_bounded_while_selected_exit("continue")
 
     def _check_bounded_do_selected_exit(self, keyword: str) -> None:
-        """A complete C do-loop must follow C's body-first exit semantics."""
+        """Check C do-loop body-first exit semantics."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         previous, current = 1, 1
