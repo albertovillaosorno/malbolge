@@ -385,13 +385,13 @@ def test_manual_c_validator_foreign_contract_failure_preserves_safe_cause(
 ) -> None:
     """A foreign ValueError from canonical ABI cannot format itself."""
 
-    class ForeignContractFailure(ValueError):
+    class ForeignContractError(ValueError):
         def __str__(self) -> str:
             raise AssertionError(
                 "foreign canonical contract formatter executed"
             )
 
-    fault = ForeignContractFailure("private manifest detail")
+    fault = ForeignContractError("private manifest detail")
 
     def reject_abi() -> Never:
         raise fault
@@ -401,7 +401,7 @@ def test_manual_c_validator_foreign_contract_failure_preserves_safe_cause(
     monkeypatch.setattr(validator, "_default_plugin", lambda *_args: None)
     monkeypatch.setattr(validator.c_abi, "canonical_projection", reject_abi)
     with pytest.raises(
-        validator.InputError, match="ForeignContractFailure"
+        validator.InputError, match="ForeignContractError"
     ) as caught:
         _ = validator._configuration(validator._Arguments())
     assert "private manifest detail" not in str(caught.value)

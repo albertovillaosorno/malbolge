@@ -286,11 +286,11 @@ def test_profile_file_utf8_error_never_formats_foreign_exception(
 ) -> None:
     """An injected decoder failure cannot execute foreign formatter hooks."""
 
-    class ForeignUnicodeFault(UnicodeDecodeError):
+    class ForeignUnicodeError(UnicodeDecodeError):
         def __str__(self) -> str:
             raise AssertionError("foreign Unicode formatter executed")
 
-    fault = ForeignUnicodeFault("utf-8", b"\xff", 0, 1, "host failure")
+    fault = ForeignUnicodeError("utf-8", b"\xff", 0, 1, "host failure")
 
     class FailingBytes(bytes):
         def decode(

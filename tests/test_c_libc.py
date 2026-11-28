@@ -2614,12 +2614,12 @@ def test_libc_authority_does_not_format_foreign_utf8_decoder_error(
 ) -> None:
     """Loader faults retain decoder causes, not subclass formatting."""
 
-    class ForeignUnicodeFault(UnicodeDecodeError):
+    class ForeignUnicodeError(UnicodeDecodeError):
         @override
         def __str__(self) -> str:
             raise AssertionError("foreign libc decoder formatter executed")
 
-    fault = ForeignUnicodeFault("utf-8", b"\xff", 0, 1, "unsafe detail")
+    fault = ForeignUnicodeError("utf-8", b"\xff", 0, 1, "unsafe detail")
 
     class ForeignBytes(bytes):
         @override
@@ -2634,7 +2634,7 @@ def test_libc_authority_does_not_format_foreign_utf8_decoder_error(
 
     monkeypatch.setattr(c_libc, "_read_regular_bytes", forged_read)
     with pytest.raises(
-        c_libc.CLibcValidationError, match="ForeignUnicodeFault"
+        c_libc.CLibcValidationError, match="ForeignUnicodeError"
     ) as error:
         _ = c_libc.load_document(tmp_path / "libc.json")
     assert error.value.__cause__ is fault

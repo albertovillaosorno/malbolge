@@ -6629,7 +6629,7 @@ def test_immutable_publication_rejects_foreign_collision_exception(
 ) -> None:
     """Only a native no-replace collision may reuse a verified generation."""
 
-    class ForeignExists(FileExistsError):
+    class ForeignExistsError(FileExistsError):
         @override
         def __str__(self) -> str:
             raise AssertionError("foreign collision exception was formatted")
@@ -6649,7 +6649,7 @@ def test_immutable_publication_rejects_foreign_collision_exception(
     ) -> None:
         del _temporary, platform
         calls.append(target)
-        raise ForeignExists("not-a-genuine-collision")
+        raise ForeignExistsError("not-a-genuine-collision")
 
     with monkeypatch.context() as context:
         context.setattr(progress, "_publish_no_replace", forged_collision)
@@ -12186,7 +12186,7 @@ def test_progress_pointer_preflight_rejects_foreign_missing_exception(
 ) -> None:
     """A foreign missing-file subclass cannot authorize a stale overwrite."""
 
-    class ForeignMissing(FileNotFoundError):
+    class ForeignMissingError(FileNotFoundError):
         @override
         def __str__(self) -> str:
             raise AssertionError("foreign missing-file formatter executed")
@@ -12207,7 +12207,7 @@ def test_progress_pointer_preflight_rejects_foreign_missing_exception(
     ) -> os.stat_result:
         if path == destination:
             hits.append(path)
-            raise ForeignMissing("malicious missing-file result")
+            raise ForeignMissingError("malicious missing-file result")
         return original_stat(path, follow_symlinks=follow_symlinks)
 
     with monkeypatch.context() as context:

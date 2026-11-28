@@ -286,13 +286,13 @@ def test_preflight_canonical_contract_never_formats_foreign_valueerror(
 ) -> None:
     """Foreign canonical ABI faults retain causes without hook dispatch."""
 
-    class ForeignAbiFault(ValueError):
+    class ForeignAbiError(ValueError):
         def __str__(self) -> str:
             raise AssertionError(
                 "foreign canonical guest ABI formatter executed"
             )
 
-    fault = ForeignAbiFault("untrusted ABI detail")
+    fault = ForeignAbiError("untrusted ABI detail")
 
     def fail_abi() -> None:
         raise fault
