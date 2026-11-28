@@ -149,6 +149,16 @@ ignore = [
   "unnecessary-dunder-call",
   # Parametrized tests and host doubles retain their positional signatures.
   "boolean-type-hint-positional-argument",
+  # Test doubles may deliberately forward dynamic host API signatures and
+  # substitute distinct callable identities. Named test actions need not
+  # introduce extra helper definitions or change callback identity.
+  "any-type",
+  "lambda-assignment",
+  "unnecessary-lambda",
+  # Local imports isolate optional dependencies and module-state fixtures.
+  "import-outside-top-level",
+  # Both unittest and pytest assertion APIs are explicitly admitted.
+  "pytest-unittest-raises-assertion",
 ]
 "benchmarks/**/tests/**/test_*.py" = [
   "no-self-use",
@@ -174,6 +184,16 @@ ignore = [
   "unnecessary-dunder-call",
   # Parametrized tests and host doubles retain their positional signatures.
   "boolean-type-hint-positional-argument",
+  # Test doubles may deliberately forward dynamic host API signatures and
+  # substitute distinct callable identities. Named test actions need not
+  # introduce extra helper definitions or change callback identity.
+  "any-type",
+  "lambda-assignment",
+  "unnecessary-lambda",
+  # Local imports isolate optional dependencies and module-state fixtures.
+  "import-outside-top-level",
+  # Both unittest and pytest assertion APIs are explicitly admitted.
+  "pytest-unittest-raises-assertion",
 ]
 # Operational scripts may raise precise diagnostics at the failure site.
 # Keep their subprocess, trust-boundary, and complexity checks enabled.

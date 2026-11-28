@@ -1703,7 +1703,7 @@ def test_host_direct_timeout_retry_requires_native_void_kill_receipt(
     receipt: object,
 ) -> None:
     """A fake direct-kill acknowledgement cannot certify a reaped child."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level]
+    import subprocess as sp
 
     events: list[str] = []
 
@@ -1741,7 +1741,7 @@ def test_host_foreign_wait_timeout_cannot_certify_cleanup(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A forged timeout triggers bounded reap but cannot certify exit."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level]
+    import subprocess as sp
 
     class ForeignWaitTimeout(sp.TimeoutExpired):
         def __str__(self) -> str:
@@ -1785,8 +1785,8 @@ def test_host_cleanup_reaps_direct_child_when_group_signal_refused(
     timeout: bool,
 ) -> None:
     """Denied group termination cannot hide timeouts or abandon direct reaps."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level]
-    from typing import cast  # ruff: ignore[import-outside-top-level]
+    import subprocess as sp
+    from typing import cast
 
     events: list[str] = []
 
@@ -1839,8 +1839,8 @@ def test_host_cleanup_retries_direct_reap_after_group_signal(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A killed process group never authorizes an unbounded direct wait."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level]
-    from typing import cast  # ruff: ignore[import-outside-top-level]
+    import subprocess as sp
+    from typing import cast
 
     events: list[str] = []
 
@@ -3100,7 +3100,7 @@ def test_host_c_child_cleanup_note_preserves_timeout_with_foreign_native_argumen
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Malformed owned cleanup error cannot conceal the primary timeout."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level]
+    import subprocess as sp
 
     class ChildProbe:
         def communicate(self, *, timeout: int) -> None:
@@ -3124,7 +3124,7 @@ def test_host_c_child_cleanup_note_never_formats_foreign_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A hostile child cleanup formatter cannot erase a timeout diagnosis."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level]
+    import subprocess as sp
 
     class ForeignCleanupError(host_c_oracle.HostOracleError):
         def __str__(self) -> str:
@@ -3209,7 +3209,7 @@ def test_host_c_native_child_cleanup_note_retains_message(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Native typed cleanup diagnostics remain useful to the caller."""
-    import subprocess as sp  # ruff: ignore[import-outside-top-level]
+    import subprocess as sp
 
     class ChildProbe:
         def communicate(self, *, timeout: int) -> None:

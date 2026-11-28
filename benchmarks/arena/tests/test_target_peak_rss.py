@@ -449,7 +449,7 @@ def test_fifo_gnu_time_rss_receipt_cannot_block_parent(
     tmp_path: Path,
 ) -> None:
     """A measurement FIFO is rejected without blocking on its open call."""
-    import os  # ruff: ignore[import-outside-top-level]
+    import os
 
     pipe = tmp_path / "rss.txt"
     os.mkfifo(pipe)  # pyright: ignore[reportAttributeAccessIssue]

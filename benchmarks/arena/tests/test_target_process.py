@@ -4740,7 +4740,7 @@ def test_child_command_identity_ignores_replaced_any(
 
     def changed_launch(
         command: list[str],
-        **kwargs: Any,  # ruff: ignore[any-type]
+        **kwargs: Any,
     ) -> sp.Popen[bytes]:
         command[-1] = "print('different program')"
         return cast("sp.Popen[bytes]", native_popen(command, **kwargs))
