@@ -2742,7 +2742,7 @@ def test_uv_rejects_noncanonical_version_banner(
 
 
 @pytest.mark.parametrize(
-    "platform_id, banner",
+    ("platform_id", "banner"),
     [
         ("linux-x86_64", "uv 0.12.20 (x86_64-unknown-linux-gnu)"),
         ("linux-aarch64", "uv 0.12.20 (aarch64-unknown-linux-gnu)"),

@@ -7815,8 +7815,8 @@ def test_cuda_archive_inventory_cannot_replace_verified_members(
         with pytest.raises(
             cuda_validation.CudaProvisionError,
             match=(
-                "archive member inventory|TAR member inventory|ZIP "
-                "member inventory"
+                r"archive member inventory|TAR member inventory|ZIP "
+                r"member inventory"
             ),
         ):
             cuda_validation.extract_cuda_package(

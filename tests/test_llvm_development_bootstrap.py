@@ -372,7 +372,7 @@ def test_cpio_listing_rejects_hidden_member_separators(
 
 
 @pytest.mark.parametrize(
-    "listing, expected",
+    ("listing", "expected"),
     [
         (
             b"usr/include/one.h\0usr/include/two.h\0",
@@ -890,7 +890,7 @@ def test_rpm_extraction_requires_empty_stdout(
 
 
 @pytest.mark.parametrize(
-    "existing, incoming, accepted",
+    ("existing", "incoming", "accepted"),
     [
         (b"first content", b"different bytes", False),
         (b"same header", b"same header", True),
@@ -2516,8 +2516,8 @@ def test_development_publication_rejects_foreign_destination_descriptor(
         with pytest.raises(
             llvm_development_validation.LlvmDevelopmentProvisionError,
             match=(
-                "destination (parent descriptor does not match"
-                "|physical parent descriptor failed)"
+                r"destination (parent descriptor does not match"
+                r"|physical parent descriptor failed)"
             ),
         ):
             _ = llvm_development_validation.provision_development_identity(

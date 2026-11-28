@@ -1595,7 +1595,7 @@ def test_platform_identity_normalizes_windows_and_linux() -> None:
 
 
 @pytest.mark.parametrize(
-    "system,machine",
+    ("system", "machine"),
     [
         ("Windows\n", "AMD64"),
         ("Windows", "AMD64\r"),
@@ -4530,7 +4530,9 @@ def test_rust_import_alias_copy_fallback_rejects_corrupted_bytes(
         isolated.setattr(os, "link", deny_alias_link)
         isolated.setattr(os, "fchmod", chmod_then_corrupt)
         isolated.setattr(os, "close", close_then_corrupt)
-        with pytest.raises(project.InitializationError, match="alias.*content"):
+        with pytest.raises(
+            project.InitializationError, match=r"alias.*content"
+        ):
             _ = project.import_rust_toolchain(
                 source, destination, tool_ids=("cargo",), windows=False
             )
@@ -4575,7 +4577,9 @@ def test_rust_import_alias_hardlink_rejects_preserved_mtime_rewrite(
 
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "link", link_then_rewrite)
-        with pytest.raises(project.InitializationError, match="alias.*content"):
+        with pytest.raises(
+            project.InitializationError, match=r"alias.*content"
+        ):
             _ = project.import_rust_toolchain(
                 source, destination, tool_ids=("cargo",), windows=False
             )
@@ -9188,7 +9192,7 @@ def test_optional_host_tool_paths_treat_native_stat_failures_as_missing(
 
 
 @pytest.mark.parametrize(
-    "platform_id,expected_tool",
+    ("platform_id", "expected_tool"),
     [
         ("windowsfake-x86_64", "jig"),
         ("linuxfake-x86_64", "jig"),

@@ -839,7 +839,9 @@ def test_tidy_source_stream_fault_closes_owned_descriptor(
                 tidy_toolchain.verify_archive(source, identity)
         assert caught.value.__cause__ is fault
         assert len(descriptors) == 1
-        with pytest.raises(OSError, match="Bad file descriptor|Invalid handle"):
+        with pytest.raises(
+            OSError, match=r"Bad file descriptor|Invalid handle"
+        ):
             _ = native_fstat(descriptors[0])
     finally:
         for descriptor in descriptors:

@@ -90,7 +90,8 @@ def test_jig_alias_source_rejects_nonnative_read_payload(
         python_validation, "_read_open_jig_binary", fake_open_read
     )
     with pytest.raises(
-        python_validation.ProvisionError, match="Jig alias source.*native bytes"
+        python_validation.ProvisionError,
+        match=r"Jig alias source.*native bytes",
     ):
         _ = python_validation._read_jig_binary_source(source)
 
