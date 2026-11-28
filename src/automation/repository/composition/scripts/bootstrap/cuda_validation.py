@@ -1485,7 +1485,12 @@ def _cuda_overlay_destination_members(
 def _copy_cuda_overlay(
     source: Path, destination: Path, source_identity: tuple[int, int]
 ) -> None:
-    """Copy verified archive members through pinned POSIX source and target directories."""
+    """Copy verified members through pinned source and target directories.
+
+    Raises:
+        CudaProvisionError: Overlay source scan or physical copy fails.
+
+    """
     if os.name != "posix":
         # copytree("dirs_exist_ok") follows preexisting destination links
         # and overwrites conflicting files. Reject those paths before invoking

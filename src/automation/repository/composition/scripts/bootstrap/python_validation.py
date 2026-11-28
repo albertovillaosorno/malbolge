@@ -851,10 +851,15 @@ def _admit_uv_provision_path(
 
 
 def _open_uv_physical_parent(path: Path, *, create: bool = False) -> int | None:
+    # Inner host faults are normalized by the outer exception boundary.
+    # ruff: ignore[docstring-missing-exception]
     """Pin each POSIX directory component without following ancestor aliases.
 
     Returns:
         Owned physical parent descriptor on POSIX, or None on Windows.
+
+    Raises:
+        ProvisionError: Physical parent acquisition fails.
 
     """
     parent = path.parent.absolute()

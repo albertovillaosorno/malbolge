@@ -1590,10 +1590,15 @@ def _assert_owned_staged_child(
 def _open_physical_publication_parent(
     path: Path, label: str, *, create: bool = False
 ) -> int:
+    # Inner host faults are normalized by the outer exception boundary.
+    # ruff: ignore[docstring-missing-exception]
     """Pin every POSIX parent component and attest the final native inode.
 
     Returns:
         An owned descriptor that the caller must close after publication.
+
+    Raises:
+        LlvmDevelopmentProvisionError: Physical parent acquisition fails.
 
     """
     parent = path.parent.absolute()

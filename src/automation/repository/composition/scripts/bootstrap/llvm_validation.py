@@ -416,10 +416,16 @@ def _attest_import_hardlink(source: Path, destination: Path) -> None:
 def _exclusive_import_target(
     destination: Path, parent_descriptor: int | None
 ) -> BufferedRandom:
+    # Inner caught host faults are normalized, not re-raised.
+    # ruff: ignore[docstring-missing-exception]
     """Open a new destination below a pinned parent without path redirection.
 
     Returns:
         An exclusively created binary read/write stream owned by the caller.
+
+    Raises:
+        LlvmImportError: Destination stream admission fails.
+        OSError: Exclusive destination creation fails.
 
     """
     if parent_descriptor is None:
@@ -479,6 +485,13 @@ def _open_pinned_import_source(path: Path) -> BufferedReader:
 
     Returns:
         An open binary reader bound to the admitted source inode.
+
+    Raises:
+        AttributeError: The host stream lacks a required attribute.
+        OSError: Source acquisition or inspection fails.
+        RuntimeError: Host stream setup fails.
+        TypeError: Host stream setup receives invalid types.
+        ValueError: Host stream setup receives invalid values.
 
     """
     if not _physical_file(path):

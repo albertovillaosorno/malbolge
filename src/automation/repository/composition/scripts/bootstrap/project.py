@@ -2897,7 +2897,12 @@ def _rust_import_alias_status(
 def _create_rust_import_alias_at_parent(
     native: Path, alias: Path, parent_fd: int, native_status: os.stat_result
 ) -> None:
-    """Create a neutral alias inside the original physical imported bin directory."""
+    """Create an alias inside the original physical imported bin directory.
+
+    Raises:
+        InitializationError: Physical alias creation fails.
+
+    """
     _require_local_state_parent_identity(native.parent, parent_fd)
     expected = native_status.st_dev, native_status.st_ino
     created: tuple[int, int] | None = None
