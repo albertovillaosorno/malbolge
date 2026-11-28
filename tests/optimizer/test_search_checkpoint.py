@@ -630,7 +630,9 @@ def test_search_checkpoint_rejects_joint_json_decoder_encoder_substitution(
     monkeypatch.setattr(json, "loads", invented_decoder)
     monkeypatch.setattr(json, "dumps", lambda *_args, **_kwargs: empty_json)
 
-    with pytest.raises(SearchCheckpointError, match="serializer|not canonical"):
+    with pytest.raises(
+        SearchCheckpointError, match=r"serializer|not canonical"
+    ):
         _ = decode_search_checkpoint(empty_checkpoint, request, batch)
 
 
