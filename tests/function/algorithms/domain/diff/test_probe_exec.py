@@ -3883,7 +3883,7 @@ def test_probe_rejects_late_platform_path_constructors(
 
 
 @pytest.mark.parametrize(
-    "owner,method",
+    ("owner", "method"),
     [
         ("base", "__new__"),
         ("base", "__init__"),

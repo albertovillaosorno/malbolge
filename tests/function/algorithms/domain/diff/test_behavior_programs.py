@@ -2915,7 +2915,9 @@ def test_behavior_authoring_rejects_uninitialized_native_context(
     monkeypatch.setattr(
         behavior_module, "_snapshot_observed_source", unexpected_snapshot
     )
-    with pytest.raises(BehaviorProgramError, match="behavior context.*invalid"):
+    with pytest.raises(
+        BehaviorProgramError, match=r"behavior context.*invalid"
+    ):
         _ = author_behavior_programs(
             _programs(), source_context, oracle_context
         )
@@ -2977,7 +2979,9 @@ def test_behavior_authoring_rejects_forged_native_context_fields(
     monkeypatch.setattr(
         behavior_module, "_snapshot_observed_source", unexpected_snapshot
     )
-    with pytest.raises(BehaviorProgramError, match="behavior context.*invalid"):
+    with pytest.raises(
+        BehaviorProgramError, match=r"behavior context.*invalid"
+    ):
         _ = author_behavior_programs(
             _programs(), source_context, oracle_context
         )

@@ -658,7 +658,7 @@ def test_mapped_constructors_ignore_late_class_field_setters(
 
 
 @pytest.mark.parametrize(
-    "field,invalid",
+    ("field", "invalid"),
     [
         ("canonical", b""),
         ("canonical", bytearray(b"A")),
