@@ -991,7 +991,9 @@ def test_host_c_canonical_replay_requires_native_source_hash_receipt(
             return forged
 
     monkeypatch.setattr(host_c_oracle, "sha256", lambda _source: Digest())
-    with pytest.raises(host_c_oracle.HostOracleError, match="source.*identity"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match=r"source.*identity"
+    ):
         host_c_oracle._canonical_payload(_case(), PROFILE, expected)
 
 
@@ -1007,7 +1009,9 @@ def test_host_c_replay_rejects_fabricated_equal_source_hash_receipt(
             return false_digest
 
     monkeypatch.setattr(host_c_oracle, "sha256", lambda _source: ForgedHash())
-    with pytest.raises(host_c_oracle.HostOracleError, match="source.*identity"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match=r"source.*identity"
+    ):
         host_c_oracle._canonical_payload(_case(), PROFILE, false_digest)
 
 
@@ -1031,7 +1035,9 @@ def test_host_c_oracle_rejects_jointly_substituted_sha256_providers(
         "hashlib",
         SimpleNamespace(sha256=forged_hash, new=host_c_oracle.hashlib.new),
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="source.*identity"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match=r"source.*identity"
+    ):
         host_c_oracle._canonical_payload(_case(), PROFILE, false_digest)
 
 
@@ -1052,7 +1058,9 @@ def test_host_c_oracle_rejects_jointly_forged_hash_constructors(
         "hashlib",
         SimpleNamespace(new=lambda _algorithm, _raw: ForgedHash()),
     )
-    with pytest.raises(host_c_oracle.HostOracleError, match="source.*identity"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match=r"source.*identity"
+    ):
         host_c_oracle._canonical_payload(_case(), PROFILE, false_digest)
 
 
@@ -1078,7 +1086,9 @@ def test_host_c_forged_source_hash_never_enters_native_workspace(
         host_c_oracle, "_require_local_scratch_root", lambda: None
     )
     monkeypatch.setattr(host_c_oracle, "_native_workspace", forbidden_workspace)
-    with pytest.raises(host_c_oracle.HostOracleError, match="source.*identity"):
+    with pytest.raises(
+        host_c_oracle.HostOracleError, match=r"source.*identity"
+    ):
         host_c_oracle.replay_one(_case(), PROFILE, expected)
     assert not entered
 

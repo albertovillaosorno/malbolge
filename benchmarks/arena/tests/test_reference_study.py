@@ -3156,8 +3156,8 @@ def test_host_c_bundle_fingerprint_rejects_replaced_cached_decoder(
         with pytest.raises(
             reference_study.ReferenceStudyError,
             match=(
-                "bundle fingerprint differs from source|manifest source "
-                "JSON is invalid"
+                r"bundle fingerprint differs from source|manifest source "
+                r"JSON is invalid"
             ),
         ):
             reference_study._profile_fingerprint_from_bundle_manifest(manifest)

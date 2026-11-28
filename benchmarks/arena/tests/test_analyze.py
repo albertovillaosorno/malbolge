@@ -3829,7 +3829,7 @@ def test_median_receipt_rejects_lowered_shared_confidence_policy(
 
 
 @pytest.mark.parametrize(
-    "name,replacement", [("MIN_SAMPLES", 11), ("MAX_SAMPLES", 5)]
+    ("name", "replacement"), [("MIN_SAMPLES", 11), ("MAX_SAMPLES", 5)]
 )
 def test_median_receipt_ignores_substituted_public_sample_bounds(
     monkeypatch: pytest.MonkeyPatch, name: str, replacement: int
