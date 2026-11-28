@@ -675,7 +675,7 @@ def _common_archive_root(names: tuple[str, ...]) -> str:
 
 
 def _validate_cuda_archive_expansion(sizes: tuple[int, ...]) -> None:
-    """Bound archive-member count and expanded bytes before any file extraction."""
+    """Bound archive member count and expanded bytes before extraction."""
     if len(sizes) > _MAX_CUDA_ARCHIVE_MEMBERS:
         _fail("CUDA archive member count exceeds limit")
     total = 0
@@ -997,7 +997,7 @@ def _safe_tar_extract(data: bytes, staging: Path) -> Path:
 
 
 def _admit_zip_member_type(info: zipfile.ZipInfo) -> None:
-    """Reject ZIP members whose archive metadata signals unsupported file types."""
+    """Reject ZIP metadata that signals unsupported file types."""
     is_directory = info.is_dir()
     if info.create_system == 3:
         kind = S_IFMT(info.external_attr >> 16)
@@ -2733,7 +2733,8 @@ def _publish_cuda_toolkit(
     """Pin a POSIX destination directory across the final toolkit rename.
 
     Raises:
-        CudaProvisionError: If the destination identity changes or publication fails.
+        CudaProvisionError: If destination identity changes or
+            publication fails.
 
     """
     parent = destination.parent

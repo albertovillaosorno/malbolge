@@ -221,7 +221,7 @@ _NATIVE_PATH_HOOKS = _NATIVE_TUPLE(
 
 
 def _require_native_path_hooks(*, direct_file_read: bool = False) -> None:
-    """Guard resolution hooks without restricting descriptor-bound file reads."""
+    """Guard resolution hooks while permitting descriptor-bound reads."""
     if (
         not direct_file_read
         and (

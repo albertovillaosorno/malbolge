@@ -348,6 +348,9 @@ def _physical_header_walk(
 ) -> Iterator[tuple[Path, list[str], list[str]]]:
     """Crosscheck every walked child and visited directory against native names.
 
+    Yields:
+        The directory path and its native folder and file names.
+
     Raises:
         LlvmDevelopmentProvisionError: Physical header inventory inspection
             fails.
@@ -1391,7 +1394,7 @@ def development_root_matches(
     """Check whether local development state matches exact tracked identity.
 
     Returns:
-        True only for the exact marker, required files, and physical member tree.
+        True for the exact marker, required files, and physical member tree.
 
     """
     marker = identity.development_root / LLVM_DEVELOPMENT_MARKER

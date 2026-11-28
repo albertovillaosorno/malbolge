@@ -2378,7 +2378,7 @@ def _require_native_lock_receipt(receipt: object, action: str) -> None:
 
 
 def _require_zero_lock_seek_receipt(receipt: object) -> None:
-    """Reject any unproved lock-byte position, including boolean zero aliases."""
+    """Reject unproved lock-byte positions, including boolean zero aliases."""
     if type(receipt) is not int or receipt != 0:
         _fail("progress writer lock seek receipt must be exact integer zero")
 

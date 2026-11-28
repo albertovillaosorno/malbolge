@@ -1272,7 +1272,7 @@ type GitExecPathRunner = Callable[[Path], Path | None]
 
 
 def _optional_host_command_output(command: list[str]) -> str | None:
-    """Admit bounded native process evidence from an optional Git/Rustup host probe.
+    """Admit bounded native evidence from an optional Git/Rustup probe.
 
     Returns:
         Captured nonempty native output only for the exact successful argv.
@@ -1728,7 +1728,7 @@ def _pinned_import_root_identity(descriptor: int) -> tuple[int, int]:
 def _require_import_root_after_close(
     destination: Path, expected: tuple[int, int]
 ) -> None:
-    """A replacement root cannot inherit the published completion marker.
+    """Prevent replacement roots from inheriting the completion marker.
 
     Raises:
         InitializationError: The import root changes or cannot be inspected.

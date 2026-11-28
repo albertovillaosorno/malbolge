@@ -1389,7 +1389,7 @@ def _provision_uv_binary(
 
 
 def _uv_executable_identity(status: os.stat_result) -> tuple[int, ...]:
-    """Bind a version probe to one native executable identity and mutation state.
+    """Bind version probes to native executable identity and mutation state.
 
     Returns:
         The native executable mode, link count, identity, size, and timestamps.
