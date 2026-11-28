@@ -30,6 +30,7 @@ from __future__ import annotations
 
 from compression import zstd
 from dataclasses import replace
+import errno
 import http.client
 import io
 import json
@@ -2441,7 +2442,7 @@ def test_uv_rejects_writable_stage_close_failure(
     assert raised.value.__cause__ is fault
     assert triggered
     assert written_descriptor is not None
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(written_descriptor)
     assert not stage.exists()
     assert not executable.exists()
@@ -2552,7 +2553,9 @@ def test_uv_types_staging_parent_close_fault_without_leaking_stage(
     assert triggered
     assert len(opened) == 1
     for descriptor in opened:
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(descriptor)
     assert not stage.exists()
     assert not executable.exists()
@@ -2703,7 +2706,9 @@ def test_uv_parent_walk_close_failure_does_not_leak_new_child(
     assert failed
     assert len(opened_children) == 1
     try:
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(opened_children[0])
     finally:
         try:

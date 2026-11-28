@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from contextlib import suppress
 from dataclasses import replace
+import errno
 from functools import partial
 import hashlib
 import io
@@ -2800,7 +2801,7 @@ def test_bootstrap_authority_rejects_native_stream_on_wrong_descriptor(
             for stream in foreign_streams:
                 stream.close()
     assert len(tracked) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(tracked[0])
     assert foreign.read_bytes() == original_foreign
 
@@ -4069,7 +4070,7 @@ def test_rust_adapter_writer_chmod_fault_cleans_up_open_file(
             )
     assert caught.value.__cause__ is fault
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
     assert not (root / "bin/cc").exists()
     assert not (root / project.RUST_LINUX_ADAPTER_MARKER).exists()
@@ -7316,7 +7317,7 @@ def test_import_marker_writer_preserves_original_fault_after_parent_close(
                 marker, cast("str", cast("object", 42))
             )
     assert parent_descriptor is not None
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(parent_descriptor)
     assert not marker.exists()
 
@@ -7362,7 +7363,7 @@ def test_import_marker_writer_types_parent_close_fault(
             )
     assert caught.value.__cause__ is fault
     assert parent_descriptor is not None
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(parent_descriptor)
     assert marker.read_bytes() == GIT_MARKER_BYTES
 
@@ -7581,7 +7582,7 @@ def test_import_marker_writer_rejects_forged_open_file_status(
                 marker, "malbolge-git-import/v1\n"
             )
     assert opened
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = native_fstat(opened[0])
     assert marker.read_bytes() == b""
 
@@ -7967,7 +7968,7 @@ def test_local_state_parent_cleanup_preserves_admission_error_on_close_fault(
             _ = project.initialize_local_directories(tmp_path)
     assert closed
     assert root_descriptor is not None
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(root_descriptor)
 
 

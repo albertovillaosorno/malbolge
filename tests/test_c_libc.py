@@ -37,6 +37,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -2112,7 +2113,7 @@ def test_libc_source_rejects_forged_same_extent_stream(
         _ = c_libc_source._source_snapshot(path)  # pyright: ignore[reportPrivateUsage]
     assert not hooks
     assert len(descriptor_receipts) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(descriptor_receipts[0])
 
 
@@ -2138,7 +2139,9 @@ def test_libc_source_rejects_native_stream_of_duplicate_fd(
             c_libc_source.LibcSourceError, match="native stream"
         ):
             _ = c_libc_source._source_snapshot(path)  # pyright: ignore[reportPrivateUsage]
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(originals[0])
     finally:
         for stream in reversed(borrowed):

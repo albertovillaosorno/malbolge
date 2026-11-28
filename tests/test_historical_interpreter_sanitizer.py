@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+import errno
 from hashlib import sha256
 import json
 import os
@@ -596,7 +597,9 @@ def test_sanitizer_rejects_same_length_forged_stream_bytes(
             )
         assert not calls
         assert len(opened) == 1
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(opened[0])
     finally:
         for descriptor in opened:
@@ -633,7 +636,9 @@ def test_sanitizer_rejects_native_reader_on_other_descriptor(
                 path, limit=harness.MAX_DOCUMENT_BYTES
             )
         assert len(opened) == 1
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(opened[0])
     finally:
         for stream in reversed(borrowed):

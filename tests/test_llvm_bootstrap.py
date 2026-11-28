@@ -37,6 +37,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from contextlib import suppress
 from dataclasses import replace
+import errno
 from io import BytesIO
 import os
 from pathlib import Path
@@ -958,7 +959,9 @@ def test_llvm_marker_fdopen_failure_closes_owned_descriptor(
         assert not llvm_validation.inspect_llvm(tmp_path, LINUX_PLATFORM).ready
     assert len(owned) == 1
     for descriptor in owned:
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(descriptor)
 
 
@@ -1100,7 +1103,9 @@ def test_llvm_marker_reader_closes_fd_on_foreign_plain_stream(
         assert not llvm_validation.inspect_llvm(tmp_path, LINUX_PLATFORM).ready
     assert len(opened) == 1
     try:
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(opened[0])
     finally:
         try:
@@ -1131,7 +1136,9 @@ def test_llvm_marker_reader_rejects_different_native_stream(
         assert not llvm_validation.inspect_llvm(tmp_path, LINUX_PLATFORM).ready
     assert len(opened) == 1
     try:
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(opened[0])
     finally:
         try:
@@ -4249,7 +4256,7 @@ def test_llvm_marker_writer_closes_descriptor_after_host_failure(
         _ = llvm_validation.write_windows_llvm_aliases(root)
     assert raised.value.__cause__ is error
     assert len(observed) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(observed[0])
     assert not marker.exists()
 
@@ -6493,7 +6500,9 @@ def test_llvm_staging_marker_parent_stat_failure_is_typed(
     assert caught.value.__cause__ is failure
     assert not (root / llvm_validation.LLVM_IMPORT_MARKER).exists()
     for descriptor in tracked:
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             native_fstat(descriptor)
 
 

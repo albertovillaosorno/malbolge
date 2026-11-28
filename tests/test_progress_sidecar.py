@@ -39,6 +39,7 @@ from __future__ import annotations
 from dataclasses import asdict
 from dataclasses import dataclass
 from dataclasses import replace
+import errno
 from hashlib import sha256
 from io import StringIO
 import json
@@ -14682,7 +14683,7 @@ def test_unadmitted_temporary_cleanup_bypasses_primary_add_note_override(
             "descriptor close error"
         )
     ]
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(descriptor)
 
 

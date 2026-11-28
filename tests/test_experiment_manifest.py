@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path
 import sys
@@ -546,7 +547,7 @@ def test_manifest_rejects_native_reader_of_other_descriptor(
     ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = native_fstat(opened[0])
 
 
@@ -650,7 +651,7 @@ def test_manifest_stream_requires_bound_native_descriptor(
     ):
         _ = validator._read_utf8(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = real_fstat(opened[0])
 
 
@@ -1006,7 +1007,7 @@ def test_manifest_fdopen_failure_closes_owned_descriptor(
     with pytest.raises(validator.ExperimentManifestError):
         _ = validator.validate_repository_manifest(source)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 

@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+import errno
 import io
 import os
 from os import stat_result
@@ -709,7 +710,7 @@ def test_bibliography_fdopen_failure_releases_owned_descriptor(
     ):
         _ = validator._read_regular_text(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -1589,7 +1590,7 @@ def test_bibliography_rejects_native_buffer_with_foreign_raw_source(
     ):
         _ = validator._read_regular_bytes(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -1616,7 +1617,7 @@ def test_bibliography_rejects_native_reader_of_unowned_descriptor(
     ):
         _ = validator._read_regular_bytes(source)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 

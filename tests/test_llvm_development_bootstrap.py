@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from contextlib import suppress
 from dataclasses import replace
+import errno
 from fnmatch import fnmatchcase
 import hashlib
 import http.client
@@ -4837,7 +4838,7 @@ def test_staging_writer_rejects_forged_regular_fd_status(
                 path, PACKAGE_BYTES
             )
     assert opened
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
     assert path.read_bytes() == b""
 
@@ -5697,7 +5698,9 @@ def test_development_parent_walk_close_fault_closes_new_child(
     assert len(new_children) == 1
     assert not old_parents
     try:
-        with pytest.raises(OSError):
+        with pytest.raises(
+            OSError, check=lambda error: error.errno == errno.EBADF
+        ):
             _ = os.fstat(new_children[0])
     finally:
         with suppress(OSError):

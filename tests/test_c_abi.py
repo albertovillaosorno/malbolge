@@ -35,6 +35,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -710,7 +711,7 @@ def test_c_abi_fdopen_failure_closes_owned_descriptor(
     with pytest.raises(c_abi.CAbiValidationError, match="failed to read C ABI"):
         _ = c_abi.load_document(source)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -837,7 +838,7 @@ def test_c_abi_rejects_foreign_stream_wrapper_and_releases_fd(
     with pytest.raises(c_abi.CAbiValidationError, match="stream"):
         _ = c_abi.load_document(source)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -964,7 +965,7 @@ def test_guest_source_fdopen_failure_closes_owned_descriptor(
     with pytest.raises(c_abi_source.SourceAnalysisError):
         _ = c_abi_source._source_snapshot(source)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -1312,7 +1313,7 @@ def test_guest_source_rejects_foreign_fdopen_stream_without_entering_it(
     with pytest.raises(c_abi_source.SourceAnalysisError, match="stream"):
         _ = c_abi_source._source_snapshot(source)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 

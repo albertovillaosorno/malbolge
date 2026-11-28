@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+import errno
 import os
 from pathlib import Path
 import shutil
@@ -916,7 +917,7 @@ def test_benchmark_fdopen_failure_closes_owned_descriptor(
     with pytest.raises(validator.BenchmarkProtocolError, match="read failed"):
         _ = validator.validate_example(protocol)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -1017,7 +1018,7 @@ def test_benchmark_stream_requires_native_reader_before_foreign_hooks(
         )
     assert len(opened) == 1
     assert calls == []
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -1056,7 +1057,7 @@ def test_benchmark_rejects_native_reader_on_another_descriptor(
             protocol, "benchmark protocol", admitted
         )
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -1118,7 +1119,7 @@ def test_benchmark_stream_requires_bound_native_descriptor(
             protocol, "benchmark protocol", admitted
         )
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = real_fstat(opened[0])
 
 

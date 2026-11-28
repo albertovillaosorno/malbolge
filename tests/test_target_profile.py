@@ -34,6 +34,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 from pathlib import Path
@@ -477,7 +478,7 @@ def test_target_profile_fdopen_failure_releases_descriptor(
     ):
         _ = validator.load_document(source)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -1401,7 +1402,7 @@ def test_profile_rejects_native_reader_of_other_descriptor(
     with pytest.raises(validator.ProfileValidationError, match="native stream"):
         _ = validator.load_document(source)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 

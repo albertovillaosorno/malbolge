@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 from contextlib import ExitStack
+import errno
 import os
 from pathlib import Path
 import sys
@@ -266,7 +267,7 @@ def test_lifecycle_fdopen_failure_closes_owned_descriptor(
     with pytest.raises(validator.AlgorithmLifecycleError):
         _ = validator.validate_repository_lifecycle(manifest)
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
@@ -1210,7 +1211,7 @@ def test_lifecycle_rejects_native_stream_bound_to_other_descriptor(
     ):
         _ = validator._read_utf8(path)  # pyright: ignore[reportPrivateUsage]
     assert len(opened) == 1
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
         _ = os.fstat(opened[0])
 
 
