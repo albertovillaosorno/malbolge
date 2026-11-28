@@ -34,7 +34,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 import hashlib
@@ -50,8 +49,12 @@ import tempfile
 import time
 from typing import Any
 from typing import Never
+from typing import TYPE_CHECKING
 
 from benchmarks.challenges import generate
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 # Preserve a source-byte digest provider when public constructors are replaced.
 _NATIVE_SHA256 = sha256

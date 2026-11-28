@@ -35,9 +35,9 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import shutil
 import subprocess as sp
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -45,6 +45,9 @@ from benchmarks.arena import reference_audit
 from benchmarks.arena import reference_study
 from benchmarks.arena import target_echo_audit
 from benchmarks.arena import target_echo_reference
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 FORGED_SHA1 = "a" * 40
 
