@@ -965,6 +965,8 @@ def _check_forward_jump(source: bytes, row: dict[str, Any]) -> None:
 def check_forward_candidate_source(
     source: bytes, *, pairs: int, algorithm: str
 ) -> None:
+    # The delegated operation owns this documented failure boundary.
+    # ruff: ignore[docstring-extraneous-exception]
     """Admit bounded native source and geometry before decoding instructions.
 
     Raises:
@@ -1412,6 +1414,8 @@ def check_forward_vm_replay(
     case: tuple[int, str],
     replay_options: tuple[int | None, bool, bool, list[bytes] | None],
 ) -> int | None:
+    # The delegated operation owns this documented failure boundary.
+    # ruff: ignore[docstring-extraneous-exception]
     """Read/check the fixed source, then replay exact guest bytes and steps.
 
     The second VM uses the same normative executable, not another engine.
