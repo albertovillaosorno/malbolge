@@ -167,7 +167,10 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
                         self.assertEqual(guest.stdout, expected)
                         self.assertEqual(
                             guest.stderr,
-                            f"malbolge-steps-v1:{reads + len(expected) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{reads + len(expected) + 1}\n"
+                            ).encode(),
                         )
 
     def test_zero_trip_remainder_body_is_authenticated_without_guest_effects(

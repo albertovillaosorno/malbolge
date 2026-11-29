@@ -179,7 +179,10 @@ class EarlyReturnStaticForCPipelineTests(unittest.TestCase):
                         self.assertEqual(result.stdout, expected)
                         self.assertEqual(
                             result.stderr,
-                            f"malbolge-steps-v1:{reads + len(expected) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{reads + len(expected) + 1}\n"
+                            ).encode(),
                         )
 
     def test_nested_return_exits_both_loops(self) -> None:
@@ -265,7 +268,10 @@ class EarlyReturnStaticForCPipelineTests(unittest.TestCase):
                         self.assertEqual(guest.stdout, expected)
                         self.assertEqual(
                             guest.stderr,
-                            f"malbolge-steps-v1:{reads + len(expected) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{reads + len(expected) + 1}\n"
+                            ).encode(),
                         )
 
     def test_guest_dependent_and_unsupported_dead_effects_refuse(self) -> None:

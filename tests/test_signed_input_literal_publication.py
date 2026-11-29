@@ -152,7 +152,10 @@ class SignedInputLiteralPublicationTests(unittest.TestCase):
             directory = Path(raw)
             wrapper = directory / "main.c"
             wrapper.write_text(
-                f'#include "{SOURCE_TWO}"\nint main(void) {{ emit(); return 0; }}\n',
+                (
+                    f'#include "{SOURCE_TWO}"\n'
+                    f"int main(void) {{ emit(); return 0; }}\n"
+                ),
                 encoding="utf-8",
             )
             env = os.environ.copy()
@@ -322,7 +325,10 @@ class SignedInputLiteralPublicationTests(unittest.TestCase):
             directory = Path(raw)
             wrapper = directory / "main.c"
             wrapper.write_text(
-                f'#include "{SOURCE}"\nint main(void) {{ emit(); return 0; }}\n',
+                (
+                    f'#include "{SOURCE}"\n'
+                    f"int main(void) {{ emit(); return 0; }}\n"
+                ),
                 encoding="utf-8",
             )
             env = os.environ.copy()

@@ -153,7 +153,10 @@ class AssignedStepStaticForCPipelineTests(unittest.TestCase):
                         self.assertEqual(vm.stdout, expected)
                         self.assertEqual(
                             vm.stderr,
-                            f"malbolge-steps-v1:{reads + len(expected) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{reads + len(expected) + 1}\n"
+                            ).encode(),
                         )
 
     def test_nested_opposite_assignment_steps_keep_guest_order(self) -> None:

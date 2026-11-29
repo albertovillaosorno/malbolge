@@ -268,7 +268,10 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
 
             wrapper = folder / "oracle.c"
             _ = wrapper.write_text(
-                f'#include "{source}"\nint main(void) {{ emit(); return 0; }}\n',
+                (
+                    f'#include "{source}"\n'
+                    f"int main(void) {{ emit(); return 0; }}\n"
+                ),
                 encoding="utf-8",
             )
             witnesses: list[tuple[bytes, ...]] = []
@@ -421,7 +424,10 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
             for source, count, fresh in sources:
                 wrapper = folder / "oracle.c"
                 _ = wrapper.write_text(
-                    f'#include "{source}"\nint main(void) {{ emit(); return 0; }}\n',
+                    (
+                        f'#include "{source}"\n'
+                        f"int main(void) {{ emit(); return 0; }}\n"
+                    ),
                     encoding="utf-8",
                 )
                 for optimization in ("-O0", "-O2"):
@@ -485,7 +491,10 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
 
             wrapper = folder / "native-oracle.c"
             _ = wrapper.write_text(
-                f'#include "{source}"\nint main(void) {{ emit(); return 0; }}\n',
+                (
+                    f'#include "{source}"\n'
+                    f"int main(void) {{ emit(); return 0; }}\n"
+                ),
                 encoding="utf-8",
             )
             data = bytes((0xFF, 0x00, 0x80, 0xFE))
@@ -647,7 +656,10 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
             self.assertFalse(guest.exists())
             wrapper = folder / "oracle.c"
             _ = wrapper.write_text(
-                f'#include "{mutated}"\nint main(void) {{ emit(); return 0; }}\n',
+                (
+                    f'#include "{mutated}"\n'
+                    f"int main(void) {{ emit(); return 0; }}\n"
+                ),
                 encoding="utf-8",
             )
             for optimization in ("-O0", "-O2"):
@@ -728,7 +740,10 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
                 folder = Path(temporary)
                 wrapper = folder / "oracle.c"
                 _ = wrapper.write_text(
-                    f'#include "{source}"\nint main(void) {{ emit(); return 0; }}\n',
+                    (
+                        f'#include "{source}"\n'
+                        f"int main(void) {{ emit(); return 0; }}\n"
+                    ),
                     encoding="utf-8",
                 )
                 for optimization in ("-O0", "-O2"):
@@ -900,7 +915,9 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
                                     result.stdout,
                                     independent_c_oracle(stem, data),
                                 )
-                                expected_report = f"malbolge-steps-v1:{expected_steps}\n".encode()
+                                expected_report = (
+                                    f"malbolge-steps-v1:{expected_steps}\n"
+                                ).encode()
                                 self.assertEqual(result.stderr, expected_report)
 
     def test_seeded_guest_parity_nested_loops(self) -> None:

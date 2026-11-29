@@ -310,7 +310,10 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
 
     def test_unsupported_nested_arms_refuse_publication(self) -> None:
         variants = (
-            "    if (1) if (0) putchar(getchar() + 1); else putchar(getchar());\n",
+            (
+                "    if (1) if (0) putchar(getchar() + 1); else "
+                "putchar(getchar());\n"
+            ),
             "    if (1) if (0) putchar(getchar()); else putchar(65);\n",
             "    if (0) if (1) putchar(65); else putchar(getchar());\n",
             "    if (getchar()) if (1) putchar(getchar());\n",

@@ -189,13 +189,28 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
             "    if (2 + 0) {\n        putchar(getchar());\n    }\n",
             "    if (1) {\n        putchar(65);\n    }\n",
             "    if (1) {\n        if (getchar()) putchar(getchar());\n    }\n",
-            "    if (1) {\n        putchar(getchar());\n\n        putchar(getchar());\n    }\n",
+            (
+                "    if (1) {\n        putchar(getchar());\n\n        "
+                "putchar(getchar());\n    }\n"
+            ),
             "    if (1) {\n      putchar(getchar());\n    }\n",
             "    if (1) {\n        putchar(getchar());\n  }\n",
-            "    if (1) {\n        putchar(getchar());\n        int x = getchar();\n    }\n",
-            "    if (0) {\n        putchar(65);\n    } else {\n        putchar(getchar());\n    }\n",
-            "    if (1) {\n        putchar(getchar());\n        putchar(first);\n    }\n",
-            "    if (1) {\n        putchar(getchar());\n        return;\n    }\n",
+            (
+                "    if (1) {\n        putchar(getchar());\n        int x = "
+                "getchar();\n    }\n"
+            ),
+            (
+                "    if (0) {\n        putchar(65);\n    } else {\n        "
+                "putchar(getchar());\n    }\n"
+            ),
+            (
+                "    if (1) {\n        putchar(getchar());\n        "
+                "putchar(first);\n    }\n"
+            ),
+            (
+                "    if (1) {\n        putchar(getchar());\n        return;\n  "
+                "  }\n"
+            ),
             "    if (1) {\n" + "        getchar();\n" * 17 + "    }\n",
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:

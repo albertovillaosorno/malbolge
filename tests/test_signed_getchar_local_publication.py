@@ -57,13 +57,19 @@ SHAPES: Final = (
     ),
     (
         "copied-local",
-        "int current = getchar();\n    int saved = current;\n    putchar(saved);",
+        (
+            "int current = getchar();\n    int saved = current;\n    "
+            "putchar(saved);"
+        ),
         1,
         0,
     ),
     (
         "repeated-local",
-        "int current = getchar();\n    putchar(current);\n    putchar(current);",
+        (
+            "int current = getchar();\n    putchar(current);\n    "
+            "putchar(current);"
+        ),
         2,
         0,
     ),
@@ -93,7 +99,10 @@ SHAPES: Final = (
     ),
     (
         "reassigned-local",
-        "int current = getchar();\n    current = getchar();\n    putchar(current);",
+        (
+            "int current = getchar();\n    current = getchar();\n    "
+            "putchar(current);"
+        ),
         1,
         1,
     ),
@@ -141,7 +150,10 @@ class SignedGetcharLocalPublicationTests(unittest.TestCase):
                 )
                 wrapper = directory / "main.c"
                 _ = wrapper.write_text(
-                    '#include "local.c"\nint main(void) { emit(); return 0; }\n',
+                    (
+                        '#include "local.c"\nint main(void) { emit(); return 0;'
+                        " }\n"
+                    ),
                     encoding="utf-8",
                 )
                 expected = {

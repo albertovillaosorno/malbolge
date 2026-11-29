@@ -367,7 +367,10 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
                         expected = EXPECTED if comparison == b"==" else b"\x05"
                         wrapper = directory / "main.c"
                         wrapper.write_text(
-                            f'#include "{variant}"\nint main(void) {{ emit(); return 0; }}\n',
+                            (
+                                f'#include "{variant}"\n'
+                                f"int main(void) {{ emit(); return 0; }}\n"
+                            ),
                             encoding="utf-8",
                         )
                         for optimization in ("-O0", "-O2"):
@@ -446,7 +449,10 @@ class SignedGuardedSourceGuestTests(unittest.TestCase):
             directory = Path(raw)
             wrapper = directory / "main.c"
             wrapper.write_text(
-                f'#include "{SOURCE}"\nint main(void) {{ emit(); return 0; }}\n',
+                (
+                    f'#include "{SOURCE}"\n'
+                    f"int main(void) {{ emit(); return 0; }}\n"
+                ),
                 encoding="utf-8",
             )
             for optimization in ("-O0", "-O2"):

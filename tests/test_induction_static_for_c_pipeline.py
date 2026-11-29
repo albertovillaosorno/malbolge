@@ -208,7 +208,10 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         self.assertEqual(vm.stdout, expected)
                         self.assertEqual(
                             vm.stderr,
-                            f"malbolge-steps-v1:{reads + len(expected) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{reads + len(expected) + 1}\n"
+                            ).encode(),
                         )
 
     def test_six_induction_comparisons_select_per_trip(self) -> None:
@@ -249,7 +252,10 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         self.assertEqual(vm.stdout, expected)
                         self.assertEqual(
                             vm.stderr,
-                            f"malbolge-steps-v1:{len(data) + len(expected) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{len(data) + len(expected) + 1}\n"
+                            ).encode(),
                         )
 
     def test_shadowed_inner_counter_continue_preserves_outer_io(self) -> None:
@@ -338,7 +344,10 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         self.assertEqual(vm.stdout, bytes(output))
                         self.assertEqual(
                             vm.stderr,
-                            f"malbolge-steps-v1:{cursor + len(output) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{cursor + len(output) + 1}\n"
+                            ).encode(),
                         )
 
     def test_postfix_increment_forged_geometry_refuses(self) -> None:
@@ -444,7 +453,10 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         self.assertEqual(vm.stdout, bytes(output))
                         self.assertEqual(
                             vm.stderr,
-                            f"malbolge-steps-v1:{cursor + len(output) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{cursor + len(output) + 1}\n"
+                            ).encode(),
                         )
 
     def test_compound_step_source_and_forged_literal_refuse(self) -> None:

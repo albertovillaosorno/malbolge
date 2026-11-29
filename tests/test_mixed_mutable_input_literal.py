@@ -102,7 +102,10 @@ class MixedMutableInputLiteralTests(unittest.TestCase):
             directory = Path(raw)
             wrapper = directory / "main.c"
             _ = wrapper.write_text(
-                f'#include "{SOURCE}"\nint main(void) {{ emit(); return 0; }}\n',
+                (
+                    f'#include "{SOURCE}"\n'
+                    f"int main(void) {{ emit(); return 0; }}\n"
+                ),
                 encoding="utf-8",
             )
             env = os.environ.copy()
@@ -400,7 +403,10 @@ class MixedMutableInputLiteralTests(unittest.TestCase):
             directory = Path(raw)
             wrapper = directory / "main.c"
             _ = wrapper.write_text(
-                f'#include "{ORDERED_SOURCE}"\nint main(void) {{ emit(); return 0; }}\n',
+                (
+                    f'#include "{ORDERED_SOURCE}"\n'
+                    f"int main(void) {{ emit(); return 0; }}\n"
+                ),
                 encoding="utf-8",
             )
             env = os.environ.copy()

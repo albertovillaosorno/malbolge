@@ -35,9 +35,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (
-    ROOT
-    / "tests/compiler/c-frontend/accepted/local_nested_switch_continue_fibonacci.c"
+SOURCE = ROOT / (
+    "tests/compiler/c-frontend/accepted/"
+    "local_nested_switch_continue_fibonacci.c"
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 FRONTEND = (
@@ -157,7 +157,10 @@ class NestedSwitchContinuePipelineTests(unittest.TestCase):
             ),
             "unselected-input": original.replace(
                 "            default:\n                putchar",
-                "            default:\n                getchar();\n                putchar",
+                (
+                    "            default:\n                getchar();\n        "
+                    "        putchar"
+                ),
             ),
             "selected-zero-division": original.replace(
                 "next & 31U", "next / 0U"

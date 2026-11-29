@@ -103,7 +103,9 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
                 self.assertEqual(guest.stdout, expected)
                 self.assertEqual(
                     guest.stderr,
-                    f"malbolge-steps-v1:{consumed + len(expected) + 1}\n".encode(),
+                    (
+                        f"malbolge-steps-v1:{consumed + len(expected) + 1}\n"
+                    ).encode(),
                 )
 
     def test_seeded_direct_negated_and_combined_truth(self) -> None:
@@ -150,7 +152,10 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
                         self.assertEqual(guest.stdout, bytes(output))
                         self.assertEqual(
                             guest.stderr,
-                            f"malbolge-steps-v1:{cursor + len(output) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{cursor + len(output) + 1}\n"
+                            ).encode(),
                         )
 
     def test_guest_input_truth_and_induction_mutations_refuse(self) -> None:

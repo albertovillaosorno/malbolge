@@ -209,7 +209,9 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                     reads = 2 if "getchar()" in statement else 1
                     self.assertEqual(
                         guest.stderr,
-                        f"malbolge-steps-v1:{reads + len(expected) + 1}\n".encode(),
+                        (
+                            f"malbolge-steps-v1:{reads + len(expected) + 1}\n"
+                        ).encode(),
                     )
 
     def test_value_only_local_comma_operands_execute_in_guest(self) -> None:
@@ -384,7 +386,10 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                         )
                         self.assertEqual(
                             guest.stderr,
-                            f"malbolge-steps-v1:{reads + len(positions) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{reads + len(positions) + 1}\n"
+                            ).encode(),
                         )
 
     def test_first_local_consumer_rejects_stale_or_unproved_c(self) -> None:
@@ -392,7 +397,8 @@ class LocalCommaCPipelineTests(unittest.TestCase):
             "    getchar();\n    putchar(first);\n",
             "    int second = getchar();\n    putchar(first);\n",
             (
-                "    putchar((putchar(first), getchar()));\n    putchar(first);\n"
+                "    putchar((putchar(first), getchar()));\n    "
+                "putchar(first);\n"
             ),
             "    putchar(first + 1);\n",
             "    putchar((putchar(first), putchar(first + 1)));\n",
