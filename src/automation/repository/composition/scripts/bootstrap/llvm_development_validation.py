@@ -920,7 +920,7 @@ def _detach_listed_cpio_hardlinks(
     """
     _reject_include_symlinks(include_root)
     groups: dict[tuple[int, int], list[Path]] = {}
-    for directory, _folders, files in _physical_header_walk(include_root):
+    for directory, _, files in _physical_header_walk(include_root):
         for name in files:
             header = directory / name
             physical = header.lstat()
