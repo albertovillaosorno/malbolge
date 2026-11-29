@@ -2245,16 +2245,19 @@ def test_tree_admitted_rejects_foreign_verdict_receiver(
             "MemberDescriptorType", TreeAdmissionEvidence.__dict__[field]
         )
         slot.__set__(foreign, slot.__get__(native, TreeAdmissionEvidence))
-    with pytest.raises(
-        AdmissionPolicyError, match="exact TreeAdmissionEvidence"
-    ):
-        if receiver_kind == "subclass":
+    if receiver_kind == "subclass":
+        with pytest.raises(
+            AdmissionPolicyError, match="exact TreeAdmissionEvidence"
+        ):
             _ = foreign.admitted
-        else:
-            getter = cast(
-                "property", TreeAdmissionEvidence.__dict__["admitted"]
-            ).fget
-            assert getter is not None
+    else:
+        getter = cast(
+            "property", TreeAdmissionEvidence.__dict__["admitted"]
+        ).fget
+        assert getter is not None
+        with pytest.raises(
+            AdmissionPolicyError, match="exact TreeAdmissionEvidence"
+        ):
             _ = getter(object())
 
 
@@ -2378,10 +2381,10 @@ def test_native_anchor_error_ignores_late_imported_policy_alias(
     good = AdmissionPolicy(0.0, 0.0, 1, 1)
     with monkeypatch.context() as patched:
         patched.setattr(admission_module, "FingerprintPolicyError", LookupError)
-        with pytest.raises(
-            AdmissionPolicyError, match="invalid native anchor metadata"
-        ):
-            if route == "constructor":
+        if route == "constructor":
+            with pytest.raises(
+                AdmissionPolicyError, match="invalid native anchor metadata"
+            ):
                 _ = AdmissionPolicy(
                     0.0,
                     0.0,
@@ -2398,19 +2401,22 @@ def test_native_anchor_error_ignores_late_imported_policy_alias(
                         else AnchorPolicy()
                     ),
                 )
-            else:
-                slots = {
-                    name: cast(
-                        "MemberDescriptorType", AdmissionPolicy.__dict__[name]
-                    ).__get__(good, AdmissionPolicy)
-                    for name in AdmissionPolicy.__slots__
-                }
-                slots[field] = malformed
-                policy = cast(
-                    "AdmissionPolicy",
-                    _fabricate_admission_slots(AdmissionPolicy, slots),
-                )
-                source = identity_tree({"source.c": b"original source"})
+        else:
+            slots = {
+                name: cast(
+                    "MemberDescriptorType", AdmissionPolicy.__dict__[name]
+                ).__get__(good, AdmissionPolicy)
+                for name in AdmissionPolicy.__slots__
+            }
+            slots[field] = malformed
+            policy = cast(
+                "AdmissionPolicy",
+                _fabricate_admission_slots(AdmissionPolicy, slots),
+            )
+            source = identity_tree({"source.c": b"original source"})
+            with pytest.raises(
+                AdmissionPolicyError, match="invalid native anchor metadata"
+            ):
                 _ = evaluate_admission(source, source, policy)
 
 
@@ -2492,20 +2498,23 @@ def test_admission_rejects_foreign_receipts_after_public_class_alias(
             class_name,
             object if invalid == "verdict" else dict,
         )
-        with pytest.raises(AdmissionPolicyError):
-            if invalid == "nested-file":
+        if invalid == "nested-file":
+            with pytest.raises(AdmissionPolicyError):
                 _ = IdentityTree((cast("IdentityFile", cast("object", {})),))
-            elif invalid == "reference":
+        elif invalid == "reference":
+            with pytest.raises(AdmissionPolicyError):
                 _ = evaluate_admission(
                     cast("IdentityTree", cast("object", {})),
                     cast("IdentityTree", cast("object", {})),
                     policy,
                 )
-            elif invalid == "policy":
+        elif invalid == "policy":
+            with pytest.raises(AdmissionPolicyError):
                 _ = evaluate_admission(
                     source, source, cast("AdmissionPolicy", cast("object", {}))
                 )
-            elif invalid == "file-evidence":
+        elif invalid == "file-evidence":
+            with pytest.raises(AdmissionPolicyError):
                 _ = TreeAdmissionEvidence(
                     1.0,
                     0.0,
@@ -2515,11 +2524,12 @@ def test_admission_rejects_foreign_receipts_after_public_class_alias(
                     (),
                     policy,
                 )
-            else:
-                getter = cast(
-                    "property", TreeAdmissionEvidence.__dict__["admitted"]
-                ).fget
-                assert getter is not None
+        else:
+            getter = cast(
+                "property", TreeAdmissionEvidence.__dict__["admitted"]
+            ).fget
+            assert getter is not None
+            with pytest.raises(AdmissionPolicyError):
                 _ = getter(cast("TreeAdmissionEvidence", cast("object", {})))
 
 

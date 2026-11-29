@@ -1086,27 +1086,32 @@ def test_model_constructor_does_not_dispatch_forged_property_setter(
 
     with monkeypatch.context() as patch:
         patch.setattr(record_type, field, property(fset=forged_setter))
-        with pytest.raises(TreeModelError):
-            if record_type is FileRecord:
+        if record_type is FileRecord:
+            with pytest.raises(TreeModelError):
                 _ = FileRecord("../unsafe", _HASH, 1)
-            elif record_type is TreeSnapshot:
+        elif record_type is TreeSnapshot:
+            with pytest.raises(TreeModelError):
                 _ = TreeSnapshot(
                     cast("tuple[FileRecord, ...]", cast("object", []))
                 )
-            elif record_type is SourceSlice:
+        elif record_type is SourceSlice:
+            with pytest.raises(TreeModelError):
                 _ = SourceSlice(0, 0)
-            elif record_type is OracleLiteral:
+        elif record_type is OracleLiteral:
+            with pytest.raises(TreeModelError):
                 _ = OracleLiteral(
                     cast("bytes", cast("object", bytearray(b"unsafe")))
                 )
-            elif record_type is ExactInstruction:
+        elif record_type is ExactInstruction:
+            with pytest.raises(TreeModelError):
                 _ = ExactInstruction(
                     output_path="../unsafe",
                     kind=ExactInstructionKind.COPY_SOURCE,
                     expected_sha256=_HASH,
                     source_path="source",
                 )
-            else:
+        else:
+            with pytest.raises(TreeModelError):
                 _ = ExactAuthoringPlan(
                     source=TreeSnapshot(()),
                     target=TreeSnapshot(()),

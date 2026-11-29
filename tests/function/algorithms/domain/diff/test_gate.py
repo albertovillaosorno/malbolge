@@ -824,16 +824,19 @@ def test_gate_admitted_rejects_foreign_verdict_receiver(
             "MemberDescriptorType", TransformAdmissionEvidence.__dict__[field]
         )
         slot.__set__(foreign, slot.__get__(native, TransformAdmissionEvidence))
-    with pytest.raises(
-        AdmissionError, match="exact TransformAdmissionEvidence"
-    ):
-        if receiver_kind == "subclass":
+    if receiver_kind == "subclass":
+        with pytest.raises(
+            AdmissionError, match="exact TransformAdmissionEvidence"
+        ):
             _ = foreign.admitted
-        else:
-            getter = cast(
-                "property", TransformAdmissionEvidence.__dict__["admitted"]
-            ).fget
-            assert getter is not None
+    else:
+        getter = cast(
+            "property", TransformAdmissionEvidence.__dict__["admitted"]
+        ).fget
+        assert getter is not None
+        with pytest.raises(
+            AdmissionError, match="exact TransformAdmissionEvidence"
+        ):
             _ = getter(object())
 
 
@@ -968,20 +971,24 @@ def test_gate_retains_native_rejection_after_public_error_alias(
     behavior = _behavior_evidence()
     with monkeypatch.context() as patched:
         patched.setattr(gate_module, "AdmissionError", alias)
-        with pytest.raises(AdmissionError):
-            if entrypoint == "foreign-source":
+        if entrypoint == "foreign-source":
+            with pytest.raises(AdmissionError):
                 _ = combine_admission(
                     cast("TreeAdmissionEvidence", object()), behavior
                 )
-            elif entrypoint == "foreign-behavior":
+        elif entrypoint == "foreign-behavior":
+            with pytest.raises(AdmissionError):
                 _ = combine_admission(
                     source, cast("BehaviorEvidence", object())
                 )
-            elif entrypoint == "denied":
+        elif entrypoint == "denied":
+            with pytest.raises(AdmissionError):
                 _ = require_transform_admission(
                     _source_evidence("unrelated"), behavior
                 )
-            elif entrypoint == "forged":
+        elif entrypoint == "forged":
+            with pytest.raises(AdmissionError):
                 _ = TransformAdmissionEvidence(source, behavior, ("forged",))
-            else:
+        else:
+            with pytest.raises(AdmissionError):
                 _ = object.__new__(TransformAdmissionEvidence).admitted

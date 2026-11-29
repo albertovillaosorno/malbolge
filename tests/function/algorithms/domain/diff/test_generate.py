@@ -3538,14 +3538,15 @@ def test_generator_unavailable_rejection_retains_native_error_after_alias(
         patched.setattr(
             generate_module, "DiffGeneratorUnavailableError", foreign_error
         )
-        with pytest.raises(DiffGeneratorUnavailableError, match=message):
-            if route == "preflight":
-                validator = cast(
-                    "Callable[[DiffRecipe], None]",
-                    vars(generate_module)["_preflight_domain"],
-                )
+        if route == "preflight":
+            validator = cast(
+                "Callable[[DiffRecipe], None]",
+                vars(generate_module)["_preflight_domain"],
+            )
+            with pytest.raises(DiffGeneratorUnavailableError, match=message):
                 validator(recipe)
-            else:
+        else:
+            with pytest.raises(DiffGeneratorUnavailableError, match=message):
                 write_algorithm(recipe)
     assert calls == 0
     assert not recipe.output_algorithm.exists()

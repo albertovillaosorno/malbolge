@@ -900,27 +900,36 @@ def test_mapped_native_errors_survive_late_public_error_alias(
     native_unit = MappedUnit(b"A", 0, 1)
     with monkeypatch.context() as patched:
         patched.setattr(mapped_module, "MappedViewError", alias)
-        with pytest.raises(MappedViewError):
-            if entrypoint == "invalid-unit":
+        if entrypoint == "invalid-unit":
+            with pytest.raises(MappedViewError):
                 _ = MappedUnit(b"", 0, 0)
-            elif entrypoint == "invalid-coordinates":
+        elif entrypoint == "invalid-coordinates":
+            with pytest.raises(MappedViewError):
                 _ = MappedUnit(b"A", 1, 0)
-            elif entrypoint == "foreign-unit":
+        elif entrypoint == "foreign-unit":
+            with pytest.raises(MappedViewError):
                 _ = read_mapped_unit(cast("MappedUnit", object()))
-            elif entrypoint == "incomplete-unit":
+        elif entrypoint == "incomplete-unit":
+            with pytest.raises(MappedViewError):
                 _ = read_mapped_unit(object.__new__(MappedUnit))
-            elif entrypoint == "invalid-view-raw":
+        elif entrypoint == "invalid-view-raw":
+            with pytest.raises(MappedViewError):
                 _ = MappedView(
                     cast("bytes", cast("object", bytearray(b"a"))),
                     (native_unit,),
                 )
-            elif entrypoint == "foreign-view-unit":
+        elif entrypoint == "foreign-view-unit":
+            with pytest.raises(MappedViewError):
                 _ = MappedView(b"a", (cast("MappedUnit", object()),))
-            elif entrypoint == "escaping-view-unit":
+        elif entrypoint == "escaping-view-unit":
+            with pytest.raises(MappedViewError):
                 _ = MappedView(b"a", (MappedUnit(b"A", 0, 2),))
-            elif entrypoint == "foreign-view":
+        elif entrypoint == "foreign-view":
+            with pytest.raises(MappedViewError):
                 _ = read_mapped_view(cast("MappedView", object()))
-            elif entrypoint == "incomplete-view":
+        elif entrypoint == "incomplete-view":
+            with pytest.raises(MappedViewError):
                 _ = object.__new__(MappedView).canonical
-            else:
+        else:
+            with pytest.raises(MappedViewError):
                 _ = object.__new__(MappedView).keys

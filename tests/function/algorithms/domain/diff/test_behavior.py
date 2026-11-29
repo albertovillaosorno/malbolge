@@ -696,13 +696,15 @@ def test_behavior_revalidates_forged_native_nested_sources(
         profile = cast("BehaviorProfile", forged_outer)
     else:
         observations = cast("BehaviorObservations", forged_outer)
-    with pytest.raises(BehaviorPolicyError):
-        if entry == "require":
+    if entry == "require":
+        with pytest.raises(BehaviorPolicyError):
             _ = require_behavior(profile, observations, 1.0)
-        elif entry == "evaluate":
+    elif entry == "evaluate":
+        with pytest.raises(BehaviorPolicyError):
             _ = evaluate_behavior(profile, observations, 1.0)
-        else:
-            accepted = evaluate_behavior(_profile(), _observations(), 1.0)
+    else:
+        accepted = evaluate_behavior(_profile(), _observations(), 1.0)
+        with pytest.raises(BehaviorPolicyError):
             _ = replace(
                 accepted,
                 **{family: profile if family == "profile" else observations},
@@ -1674,14 +1676,13 @@ def test_behavior_admitted_rejects_foreign_verdict_receiver(
     for field in BehaviorEvidence.__slots__:
         slot = cast("MemberDescriptorType", BehaviorEvidence.__dict__[field])
         slot.__set__(foreign, slot.__get__(native, BehaviorEvidence))
-    with pytest.raises(BehaviorPolicyError, match="exact BehaviorEvidence"):
-        if receiver_kind == "subclass":
+    if receiver_kind == "subclass":
+        with pytest.raises(BehaviorPolicyError, match="exact BehaviorEvidence"):
             _ = foreign.admitted
-        else:
-            getter = cast(
-                "property", BehaviorEvidence.__dict__["admitted"]
-            ).fget
-            assert getter is not None
+    else:
+        getter = cast("property", BehaviorEvidence.__dict__["admitted"]).fget
+        assert getter is not None
+        with pytest.raises(BehaviorPolicyError, match="exact BehaviorEvidence"):
             _ = getter(object())
 
 
@@ -1794,22 +1795,28 @@ def test_behavior_native_policy_error_survives_late_public_alias(
     """Late public error aliases cannot change native behavior rejection."""
     with monkeypatch.context() as patched:
         patched.setattr(behavior_module, "BehaviorPolicyError", alias)
-        with pytest.raises(BehaviorPolicyError):
-            if entrypoint == "invalid-identifier":
+        if entrypoint == "invalid-identifier":
+            with pytest.raises(BehaviorPolicyError):
                 _ = IdentityProbe("", b"digest")
-            elif entrypoint == "invalid-digest":
+        elif entrypoint == "invalid-digest":
+            with pytest.raises(BehaviorPolicyError):
                 _ = IdentityProbe("id", b"")
-            elif entrypoint == "invalid-profile":
+        elif entrypoint == "invalid-profile":
+            with pytest.raises(BehaviorPolicyError):
                 _ = BehaviorProfile((cast("IdentityProbe", object()),), (), ())
-            elif entrypoint == "invalid-observation":
+        elif entrypoint == "invalid-observation":
+            with pytest.raises(BehaviorPolicyError):
                 _ = BugObservation("bug", cast("BugState", object()))
-            elif entrypoint == "invalid-threshold":
+        elif entrypoint == "invalid-threshold":
+            with pytest.raises(BehaviorPolicyError):
                 _ = evaluate_behavior(_profile(), _observations(), -1.0)
-            elif entrypoint == "foreign-profile":
+        elif entrypoint == "foreign-profile":
+            with pytest.raises(BehaviorPolicyError):
                 _ = evaluate_behavior(
                     cast("BehaviorProfile", object()), _observations(), 0.8
                 )
-            else:
+        else:
+            with pytest.raises(BehaviorPolicyError):
                 _ = object.__new__(BehaviorEvidence).admitted
 
 

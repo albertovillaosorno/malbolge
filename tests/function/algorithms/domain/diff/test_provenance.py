@@ -2067,10 +2067,11 @@ def test_pin_constructor_does_not_trust_repairing_property_setter(
 
     with monkeypatch.context() as patch:
         patch.setattr(record_type, field, property(fset=forged_setter))
-        with pytest.raises(SourcePinError):
-            if record_type is SourcePin:
+        if record_type is SourcePin:
+            with pytest.raises(SourcePinError):
                 _ = SourcePin("repo", _COMMIT, ("src",), 0, "0" * 64)
-            else:
+        else:
+            with pytest.raises(SourcePinError):
                 _ = SourcePinEvidence(0, "0" * 64)
     assert calls == 0, "constructor dispatched forged provenance setter"
 
