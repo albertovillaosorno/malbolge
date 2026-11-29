@@ -1261,7 +1261,7 @@ def test_challenge_case_source_policy_cannot_be_rebound(
     value: object,
 ) -> None:
     """Public policy edits cannot admit identities rejected by native replay."""
-    case, _files = _direct_bundle()
+    case, _ = _direct_bundle()
     case[field] = value
     monkeypatch.setattr(challenge_bundles, policy, substitute)
     with pytest.raises(
@@ -1297,7 +1297,7 @@ def test_challenge_file_source_policy_cannot_be_rebound(
     payload: bytes,
 ) -> None:
     """Increasing local limits cannot admit unregistered bundle contents."""
-    _case, files = _direct_bundle()
+    _, files = _direct_bundle()
     files[member] = payload
     monkeypatch.setattr(challenge_bundles, policy, substitute)
     with pytest.raises(challenge_bundles.ChallengeBundleError, match="bundle"):
@@ -1308,7 +1308,7 @@ def test_challenge_bundle_file_names_are_source_bound(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An added file cannot become part of the canonical replay schema."""
-    _case, files = _direct_bundle()
+    _, files = _direct_bundle()
     files["extra.txt"] = b"invented"
     monkeypatch.setattr(
         challenge_bundles,
