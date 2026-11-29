@@ -2864,50 +2864,54 @@ def test_producer_hash_receipts_cannot_mislabel_generated_evidence(
     )
     root = tmp_path / "study"
     root.mkdir()
-    with pytest.raises(reference_study.ReferenceStudyError, match="SHA-256"):
-        if stage == "bundle":
+    if stage == "bundle":
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="SHA-256"
+        ):
             _ = reference_study._generate_bundle(root, FAMILY, 4, seed=7)
-        elif stage == "binary":
-            monkeypatch.setattr(
-                host_c_oracle,
-                "measure_reference",
-                lambda *_args: host_c_oracle.ReferenceMeasurement(
-                    10, b"compiled", 1024
-                ),
-            )
+    elif stage == "binary":
+        monkeypatch.setattr(
+            host_c_oracle,
+            "measure_reference",
+            lambda *_args: host_c_oracle.ReferenceMeasurement(
+                10, b"compiled", 1024
+            ),
+        )
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="SHA-256"
+        ):
             _ = reference_study._successful(
                 root,
                 cast("generate.ChallengeIdentity", object()),
                 "candidate",
                 mode="-O0",
             )
-        else:
-            monkeypatch.setattr(
-                reference_study, "_raw_csv", lambda _row: b"raw"
-            )
-            monkeypatch.setattr(
-                reference_study, "_manifest", lambda *_args: "run"
-            )
-            monkeypatch.setattr(
-                reference_study,
-                "_measure",
-                lambda *_args, **_kwargs: (
-                    {
-                        "experiment_manifest": "study/runs/attempt.toml",
-                        "raw_sample": "study/raw/attempt.csv",
-                    },
-                    {},
-                    None,
-                ),
-            )
-            environment = reference_study._Env(
-                root,
-                reference_study.StudyPlan(FAMILY, (4,), 7, 1),
-                "0" * 40,
-                "host",
-                "toolchain",
-                "study",
-            )
+    else:
+        monkeypatch.setattr(reference_study, "_raw_csv", lambda _row: b"raw")
+        monkeypatch.setattr(reference_study, "_manifest", lambda *_args: "run")
+        monkeypatch.setattr(
+            reference_study,
+            "_measure",
+            lambda *_args, **_kwargs: (
+                {
+                    "experiment_manifest": "study/runs/attempt.toml",
+                    "raw_sample": "study/raw/attempt.csv",
+                },
+                {},
+                None,
+            ),
+        )
+        environment = reference_study._Env(
+            root,
+            reference_study.StudyPlan(FAMILY, (4,), 7, 1),
+            "0" * 40,
+            "host",
+            "toolchain",
+            "study",
+        )
+        with pytest.raises(
+            reference_study.ReferenceStudyError, match="SHA-256"
+        ):
             _ = reference_study._write_attempt(
                 environment,
                 ({"family": FAMILY, "difficulty": 4}, "0" * 64),
@@ -3835,16 +3839,20 @@ def test_host_reference_error_alias_keeps_native_rejection(
                 reference_study.json, "dumps", lambda *_a, **_k: '"forged"'
             )
 
-        with pytest.raises(native_error, match=diagnostic):
-            if stage == "fail":
+        if stage == "fail":
+            with pytest.raises(native_error, match=diagnostic):
                 reference_study._fail("native reference rejection")
-            elif stage.startswith("git-"):
+        elif stage.startswith("git-"):
+            with pytest.raises(native_error, match=diagnostic):
                 reference_study._commit()
-            elif stage == "workspace":
+        elif stage == "workspace":
+            with pytest.raises(native_error, match=diagnostic):
                 reference_study._admit_study_workspace("relative-subdirectory")
-            elif stage == "quoted-json":
+        elif stage == "quoted-json":
+            with pytest.raises(native_error, match=diagnostic):
                 reference_study._quote("original")
-            else:
+        else:
+            with pytest.raises(native_error, match=diagnostic):
                 reference_study._retained_json_text({"original": 1})
 
 

@@ -4840,18 +4840,23 @@ def test_target_process_error_alias_preserves_native_failure(
                 lambda *_a, **_kw: sys.executable,
             )
             patched.setattr(target_process.os, "access", fail_lookup)
-        with pytest.raises(native_error, match=diagnostic):
-            if stage == "fail":
+        if stage == "fail":
+            with pytest.raises(native_error, match=diagnostic):
                 target_process._fail("native target failure")
-            elif stage == "limits":
+        elif stage == "limits":
+            with pytest.raises(native_error, match=diagnostic):
                 target_process._admit_limits(0, 256, 512)
-            elif stage == "command":
+        elif stage == "command":
+            with pytest.raises(native_error, match=diagnostic):
                 target_process._admit_command([])
-            elif stage.startswith("tool-"):
+        elif stage.startswith("tool-"):
+            with pytest.raises(native_error, match=diagnostic):
                 target_process._system_tool("prlimit")
-            elif stage == "rss-reader":
+        elif stage == "rss-reader":
+            with pytest.raises(native_error, match=diagnostic):
                 target_process._rss_report_bytes(tmp_path / "missing.rss")
-            else:
+        else:
+            with pytest.raises(native_error, match=diagnostic):
                 target_process._terminate_group(
                     cast("sp.Popen[bytes]", InvalidChild())
                 )

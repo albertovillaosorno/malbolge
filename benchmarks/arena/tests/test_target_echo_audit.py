@@ -326,10 +326,11 @@ def test_target_audit_inventory_rejects_foreign_entry_before_traversing_rest(
         raise AssertionError(message)
 
     monkeypatch.setattr(type(tmp_path), "iterdir", hostile_directory)
-    with pytest.raises(audit.TargetEchoAuditError, match="unexpected"):
-        if folder == "candidates":
+    if folder == "candidates":
+        with pytest.raises(audit.TargetEchoAuditError, match="unexpected"):
             audit._candidate_files(prefix, {stem})
-        else:
+    else:
+        with pytest.raises(audit.TargetEchoAuditError, match="unexpected"):
             audit._check_directory(prefix, folder, {registered})
 
 
@@ -3328,10 +3329,15 @@ def test_target_audit_requires_native_executable_metadata_before_field_access(
 
     monkeypatch.setattr(Path, "lstat", forged_lstat)
     monkeypatch.setattr(audit.os, "fstat", forged_fstat)
-    with pytest.raises(audit.TargetEchoAuditError, match=r"identity|regular"):
-        if phase == "admit":
+    if phase == "admit":
+        with pytest.raises(
+            audit.TargetEchoAuditError, match=r"identity|regular"
+        ):
             audit._admit_tool(emitter)
-        else:
+    else:
+        with pytest.raises(
+            audit.TargetEchoAuditError, match=r"identity|regular"
+        ):
             audit._tool_identity(emitter, runner)
     if phase == "path-after":
         assert path_calls == 2

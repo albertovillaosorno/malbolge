@@ -3550,20 +3550,31 @@ def test_evidence_consumers_read_only_exact_bounded_native_byte_receipts(
         return cast("bytes", _ForeignEvidenceBytes(b"retained evidence"))
 
     monkeypatch.setattr(evidence, "read_bounded_regular", forged_read)
-    with pytest.raises(evidence.EvidenceError, match="invalid reader bytes"):
-        if phase == "manifest":
+    if phase == "manifest":
+        with pytest.raises(
+            evidence.EvidenceError, match="invalid reader bytes"
+        ):
             evidence._manifest(
                 tmp_path,
                 "sample.toml",
                 require_trial=False,
                 require_budgets=False,
             )
-        elif phase == "raw-rows":
+    elif phase == "raw-rows":
+        with pytest.raises(
+            evidence.EvidenceError, match="invalid reader bytes"
+        ):
             evidence._raw_contents(document, tmp_path)
-        elif phase == "bundle":
+    elif phase == "bundle":
+        with pytest.raises(
+            evidence.EvidenceError, match="invalid reader bytes"
+        ):
             evidence._bundle_source(tmp_path, "bundle/program.c", limit=32)
-        else:
-            assert snapshot is not None
+    else:
+        assert snapshot is not None
+        with pytest.raises(
+            evidence.EvidenceError, match="invalid reader bytes"
+        ):
             evidence.recheck_evidence_snapshot(snapshot)
 
 
@@ -4206,17 +4217,21 @@ def test_evidence_errors_keep_native_type_after_public_alias_rebinding(
                 raise OSError("read rejected by source")
 
             patched.setattr(evidence, "_read_complete", rejected_read)
-        with pytest.raises(original, match=failures[scenario]):
-            if scenario == "path":
+        if scenario == "path":
+            with pytest.raises(original, match=failures[scenario]):
                 evidence.regular_path(tmp_path, "../outside")
-            elif scenario == "limit":
+        elif scenario == "limit":
+            with pytest.raises(original, match=failures[scenario]):
                 evidence.read_bounded_regular(tmp_path, "evidence.bin", limit=0)
-            elif scenario == "digest":
-                foreign: object = object()
+        elif scenario == "digest":
+            foreign: object = object()
+            with pytest.raises(original, match=failures[scenario]):
                 evidence._checked_sha256(cast("bytes", foreign))
-            elif scenario == "link":
+        elif scenario == "link":
+            with pytest.raises(original, match=failures[scenario]):
                 evidence.validate_links({}, tmp_path)
-            else:
+        else:
+            with pytest.raises(original, match=failures[scenario]):
                 evidence.read_bounded_regular(
                     tmp_path, "evidence.bin", limit=1024
                 )

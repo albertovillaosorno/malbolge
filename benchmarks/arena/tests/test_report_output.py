@@ -1258,19 +1258,21 @@ def test_report_output_error_alias_preserves_native_rejection(
     native_error = report_output.ReportOutputError
     with monkeypatch.context() as patched:
         patched.setattr(report_output, "ReportOutputError", replacement)
-        with pytest.raises(native_error, match=diagnostic):
-            if stage == "fail":
+        if stage == "fail":
+            with pytest.raises(native_error, match=diagnostic):
                 report_output._fail("native operator rejection")
-            elif stage == "serialize":
+        elif stage == "serialize":
+            with pytest.raises(native_error, match=diagnostic):
                 report_output.publish(
                     {"foreign": object()}, _FakeStream("healthy")
                 )
-            else:
-                mode = {
-                    "write": WRITE_FAULT_MODE,
-                    "short": SHORT_MODE,
-                    "flush": FLUSH_FAULT_MODE,
-                }[stage]
+        else:
+            mode = {
+                "write": WRITE_FAULT_MODE,
+                "short": SHORT_MODE,
+                "flush": FLUSH_FAULT_MODE,
+            }[stage]
+            with pytest.raises(native_error, match=diagnostic):
                 report_output.publish({"status": "ready"}, _FakeStream(mode))
 
 

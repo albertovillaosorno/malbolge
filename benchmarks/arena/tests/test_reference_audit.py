@@ -3646,23 +3646,27 @@ def test_host_c_audit_error_alias_retains_native_rejection(
                 "which",
                 fail_git if stage == "git-fault" else lambda *_a, **_k: None,
             )
-        with pytest.raises(native_error, match=diagnostic):
-            if stage == "direct":
+        if stage == "direct":
+            with pytest.raises(native_error, match=diagnostic):
                 reference_audit._fail("native audit rejection")
-            elif stage == "path":
+        elif stage == "path":
+            with pytest.raises(native_error, match=diagnostic):
                 reference_audit._prefix("not-a-study-path")
-            elif stage == "options":
+        elif stage == "options":
+            with pytest.raises(native_error, match=diagnostic):
                 reference_audit._admit_options(
                     replace(
                         reference_audit.AuditOptions(),
                         replay_oracles=cast("bool", 1),
                     )
                 )
-            elif stage.startswith("json-"):
+        elif stage.startswith("json-"):
+            with pytest.raises(native_error, match=diagnostic):
                 reference_audit._read_json(
                     "ignored.json", limit=128, fingerprints={}
                 )
-            else:
+        else:
+            with pytest.raises(native_error, match=diagnostic):
                 reference_audit._require_git_commit("0" * 40)
 
 
