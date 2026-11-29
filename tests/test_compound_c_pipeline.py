@@ -541,7 +541,10 @@ def unary_unsigned_masked_fibonacci_source() -> str:
     assert source.count(original) == 1
     return source.replace(
         original,
-        "unsigned wide = -(a + b);\n        unsigned next = (+(0U - wide)) & 255U;",
+        (
+            "unsigned wide = -(a + b);\n        unsigned next = (+(0U - wide)) "
+            "& 255U;"
+        ),
     )
 
 
@@ -7521,7 +7524,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "unproved-switch-effect",
                     source_text.replace(
                         "            ++i;\n        }\n}",
-                        "            switch (next) { default: ++i; }\n        }\n}",
+                        (
+                            "            switch (next) { default: ++i; }\n     "
+                            "   }\n}"
+                        ),
                     ),
                 ),
             ):
@@ -9475,9 +9481,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Real guest output may precede data relocation without host I/O."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_zero_prefix_conditional_stream.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/"
+            "local_zero_prefix_conditional_stream.c"
         )
         previous, current = 1, 1
         expected = bytearray()
@@ -9542,9 +9548,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Source C's unsigned +, - and * wrap at 32 bits before masking."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_wrapping_recurrence_stream.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/"
+            "local_wrapping_recurrence_stream.c"
         )
         original = source.read_text()
         self.assertIn("(0U - (a + b)) * 255U", original)
@@ -9824,9 +9830,8 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_nonadjacent_equal_loop_bytes_reach_real_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_loop_nonadjacent_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/local_loop_nonadjacent_output.c"
         )
         previous, current = 1, 1
         expected = bytearray()
@@ -9903,7 +9908,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
             ROOT
-            / "tests/compiler/c-frontend/accepted/local_loop_nonadjacent_output.c"
+            / (
+                "tests/compiler/c-frontend/accepted/"
+                "local_loop_nonadjacent_output.c"
+            )
         ).read_text()
         self.assertIn("+ 90U", original)
         self.assertIn("+ 37U", original)
@@ -10222,7 +10230,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             self.assertNotEqual(compiled.returncode, 0)
             self.assertIn(
-                b"canonical typed byte bridge rejected: Layout(UnsupportedEffectTrace)",
+                (
+                    b"canonical typed byte bridge rejected: "
+                    b"Layout(UnsupportedEffectTrace)"
+                ),
                 compiled.stderr,
             )
             self.assertNotIn(b"normalized frontend rejected", compiled.stderr)
@@ -10898,9 +10909,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_unsigned_relational_recurrence_reaches_real_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_relational_recurrence_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/"
+            "local_relational_recurrence_output.c"
         )
         original = source.read_text()
         self.assertIn("(next & 8U) < 8U", original)
@@ -11444,9 +11455,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_pure_logical_recurrence_reaches_real_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_logical_recurrence_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/"
+            "local_logical_recurrence_output.c"
         )
         original = source.read_text()
         condition = "((next & 8U) < 8U) && ((b & 4U) != 0U)"
@@ -12613,9 +12624,8 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_unsigned_shift_recurrence_reaches_real_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_shift_recurrence_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/local_shift_recurrence_output.c"
         )
         original = source.read_text()
         self.assertIn("((a * b) << 2U) & 255U", original)
@@ -12912,9 +12922,8 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_bounded_while_state_and_branch_stream_reach_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_while_recurrence_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/local_while_recurrence_output.c"
         )
         original = source.read_text()
         self.assertIn("while (i < 3U)", original)
@@ -13036,9 +13045,8 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_bounded_while_forged_ast_refuses_publication(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_while_recurrence_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/local_while_recurrence_output.c"
         )
         frontend = subprocess.run(
             [
@@ -13103,9 +13111,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def _check_bounded_do_while_guest(self, selected_label: str) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_do_while_recurrence_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/"
+            "local_do_while_recurrence_output.c"
         )
         original = source.read_text()
         self.assertIn("} while (i < 3U);", original)
@@ -13219,9 +13227,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_bounded_do_while_source_refusals(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_do_while_recurrence_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/"
+            "local_do_while_recurrence_output.c"
         )
         original = source.read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -13261,9 +13269,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_bounded_do_while_forged_ast_refuses_publication(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_do_while_recurrence_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/"
+            "local_do_while_recurrence_output.c"
         )
         frontend = subprocess.run(
             [
@@ -14192,7 +14200,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
             ROOT
-            / "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
+            / (
+                "tests/compiler/c-frontend/accepted/"
+                "local_mixed_conditional_output.c"
+            )
         ).read_text()
 
         else_arm = (
@@ -14280,7 +14291,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
             ROOT
-            / "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
+            / (
+                "tests/compiler/c-frontend/accepted/"
+                "local_mixed_conditional_output.c"
+            )
         ).read_text()
         variants = {
             "selected-postincrement": source.replace(
@@ -14328,9 +14342,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_mixed_conditional_forged_ast_refuses(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
+        source = ROOT / (
+            "tests/compiler/c-frontend/accepted/"
+            "local_mixed_conditional_output.c"
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             frontend = subprocess.run(
@@ -15494,12 +15508,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         ).read_text()
         invalid = {
             "case-to-default-fallthrough": original.replace(
-                "            selected ^= 0U;\n            break;\n        default:",
+                (
+                    "            selected ^= 0U;\n            break;\n        "
+                    "default:"
+                ),
                 "            selected ^= 0U;\n        default:",
                 1,
             ),
             "default-to-case-fallthrough": original.replace(
-                "            selected ^= 26U;\n            break;\n        case 2U:",
+                (
+                    "            selected ^= 26U;\n            break;\n        "
+                    "case 2U:"
+                ),
                 "            selected ^= 26U;\n        case 2U:",
                 1,
             ),
@@ -15906,7 +15926,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
                 "input-in-last-case": eight.replace(
                     "        case 7U:\n            selected ^= 0U;",
-                    "        case 7U:\n            selected = (unsigned)getchar();",
+                    (
+                        "        case 7U:\n            selected = "
+                        "(unsigned)getchar();"
+                    ),
                     1,
                 ),
             }.items():
@@ -16274,7 +16297,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         ).read_text()
         invalid = {
             "output-before-default": original.replace(
-                "            selected ^= 0U;\n            break;\n        default:",
+                (
+                    "            selected ^= 0U;\n            break;\n        "
+                    "default:"
+                ),
                 "            putchar(65);\n        default:",
                 1,
             ),
@@ -16438,7 +16464,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                 1,
             ),
             "input-before-default": original.replace(
-                "            selected ^= 26U;\n            break;\n        default:",
+                (
+                    "            selected ^= 26U;\n            break;\n        "
+                    "default:"
+                ),
                 "            selected = (unsigned)getchar();\n        default:",
                 1,
             ),
@@ -16667,7 +16696,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         original = switch_without_default_fibonacci_source(grouped=False)
         bad_sources = {
             "output-before-fallthrough": original.replace(
-                "            selected = next & 31U;\n            break;\n        case 2U:",
+                (
+                    "            selected = next & 31U;\n            break;\n  "
+                    "      case 2U:"
+                ),
                 "            putchar((int)next);\n        case 2U:",
                 1,
             ),
@@ -16811,7 +16843,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             bad_sources = {
                 "too-many-effects": original.replace(
-                    "            transferred = selected ^ 0U;\n            break;",
+                    (
+                        "            transferred = selected ^ 0U;\n            "
+                        "break;"
+                    ),
                     "            transferred = selected ^ 0U;\n"
                     + "            transferred ^= 0U;\n" * 3
                     + "            break;",
@@ -16835,7 +16870,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "output-then-write": multi_effect_switch_fibonacci_source(
                     output_in_arm=True,
                 ).replace(
-                    "            putchar((int)transferred);\n            break;",
+                    (
+                        "            putchar((int)transferred);\n            "
+                        "break;"
+                    ),
                     "            putchar((int)transferred);\n"
                     "            transferred ^= 0U;\n            break;",
                     1,
@@ -16843,7 +16881,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "second-output": multi_effect_switch_fibonacci_source(
                     output_in_arm=True,
                 ).replace(
-                    "            putchar((int)transferred);\n            break;",
+                    (
+                        "            putchar((int)transferred);\n            "
+                        "break;"
+                    ),
                     "            putchar((int)transferred);\n"
                     "            putchar((int)transferred);\n            break;",
                     1,
@@ -17256,7 +17297,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             invalid = {
                 "effect-before-label": original.replace(
                     "        case 0U:\n        case 2U:",
-                    "        case 0U:\n            putchar(65);\n        case 2U:",
+                    (
+                        "        case 0U:\n            putchar(65);\n        "
+                        "case 2U:"
+                    ),
                 ),
                 "break-before-label": original.replace(
                     "        case 0U:\n        case 2U:",
@@ -17469,7 +17513,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             bad_sources = {
                 "effect-before-default": original.replace(
                     "        case 1U:\n        default:",
-                    "        case 1U:\n            putchar(65);\n        default:",
+                    (
+                        "        case 1U:\n            putchar(65);\n        "
+                        "default:"
+                    ),
                 ),
                 "break-before-default": original.replace(
                     "        case 1U:\n        default:",
