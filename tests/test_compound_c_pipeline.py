@@ -7637,8 +7637,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         source_text = unbraced_nested_masked_fibonacci_source()
         a, b = 1, 1
         expected = bytearray()
-        for _row in range(3):
-            for _col in range(4):
+        for _ in range(3):
+            for _ in range(4):
                 following = (a + b) & 255
                 selected = (
                     following & 31
@@ -7777,8 +7777,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         source_text = nested_masked_fibonacci_source()
         previous, current = 1, 1
         expected = bytearray()
-        for _row in range(3):
-            for _col in range(4):
+        for _ in range(3):
+            for _ in range(4):
                 following = (previous + current) & 255
                 selected = following if following % 2 == 0 else following ^ 0x1A
                 expected.append(selected & 31)
@@ -15006,8 +15006,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         a, b = 1, 1
         expected = bytearray()
-        for _row in range(3):
-            for _col in range(4):
+        for _ in range(3):
+            for _ in range(4):
                 following = (a + b) & 255
                 expected.append(
                     following & 31
@@ -18706,7 +18706,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(12):
             next_value = 0
             for phase in range(2):
-                for _pass in range(2):
+                for _ in range(2):
                     next_value = (
                         previous + current if phase == 0 else next_value & 255
                     )
@@ -19070,7 +19070,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(12):
             next_value = 0
             for phase in range(2):
-                for _pass in range(2):
+                for _ in range(2):
                     if phase == 0:
                         next_value = previous + current
                     else:
@@ -19404,8 +19404,8 @@ class CompoundCPipelineTests(unittest.TestCase):
         for _ in range(12):
             next_value = 0
             for phase in range(2):
-                for _stage in range(2):
-                    for _pass in range(2):
+                for _ in range(2):
+                    for _ in range(2):
                         if phase == 0:
                             next_value = (previous + current) & 0xFFFFFFFF
                         else:

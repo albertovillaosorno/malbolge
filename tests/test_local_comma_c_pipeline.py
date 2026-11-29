@@ -354,7 +354,7 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                 subprocess.CompletedProcess[bytes],
                 subprocess.CompletedProcess[bytes] | None,
             ]:
-                index, (tail, _positions, _reads) = item
+                index, (tail, _, _) = item
                 source = Path(folder) / f"first-{index}.c"
                 target = Path(folder) / f"first-{index}.malbolge"
                 source.write_text(

@@ -137,7 +137,7 @@ class MixedCommaCPipelineTests(unittest.TestCase):
                     lambda data: self.run_guest(target, data), samples
                 )
                 for stdin, result in zip(samples, results, strict=True):
-                    first, _discarded, middle, _last, final = stdin
+                    first, _, middle, _, final = stdin
                     oracle = bytes((first, first, middle, final, final))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout, oracle)

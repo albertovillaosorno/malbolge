@@ -138,7 +138,7 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
                 ):
                     # Three discarded reads are not visible as output;
                     # the comma argument discards the next read as well.
-                    first, _a, _b, _c, _d, selected, last = data
+                    first, _, _, _, _, selected, last = data
                     oracle = bytes((first, first, selected, last, last))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout, oracle)

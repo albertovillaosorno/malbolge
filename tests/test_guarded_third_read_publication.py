@@ -136,7 +136,7 @@ class GuardedThirdReadPublicationTests(unittest.TestCase):
                     timeout=20,
                 )
                 self.assertEqual(compiled.returncode, 0, compiled.stderr)
-                for label, stdin, expected, _steps in VECTORS:
+                for label, stdin, expected, _ in VECTORS:
                     with self.subTest(native=optimization, input=label):
                         native = subprocess.run(
                             [str(binary)],

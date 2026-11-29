@@ -146,7 +146,7 @@ class DiscardedCByteEchoPipelineTests(unittest.TestCase):
                     samples, executor.map(run_guest, samples), strict=True
                 ):
                     # Byte 1 is read but intentionally has no output.
-                    first, _discarded, nested, last = data
+                    first, _, nested, last = data
                     oracle = bytes((first, nested, nested, last, last))
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout, oracle)
@@ -178,7 +178,7 @@ class DiscardedCByteEchoPipelineTests(unittest.TestCase):
                 for data, vm in zip(
                     samples, executor.map(run_guest, samples), strict=True
                 ):
-                    first, _discarded, selected, last = data
+                    first, _, selected, last = data
                     self.assertEqual(vm.returncode, 0, vm.stderr)
                     self.assertEqual(
                         vm.stdout, bytes((first, selected, last, last))
