@@ -279,8 +279,8 @@ def test_windows_tidy_script_rejects_untrusted_build_cache(
     identity = tidy_toolchain.load_identity(
         root=tmp_path, platform_id=tidy_toolchain.WINDOWS_PLATFORM
     )
+    builder = cast("ScriptBuilder", vars(tidy_build)["_write_build_script"])
     with pytest.raises(tidy_build.BuildError, match="build cache"):
-        builder = cast("ScriptBuilder", vars(tidy_build)["_write_build_script"])
         _ = builder(_windows_tools(tmp_path), identity)
     assert sentinel.read_bytes() == b"foreign data"
     assert list(external.iterdir()) == [sentinel]
@@ -309,8 +309,8 @@ def test_windows_tidy_build_script_rejects_linked_existing_script(
     identity = tidy_toolchain.load_identity(
         root=tmp_path, platform_id=tidy_toolchain.WINDOWS_PLATFORM
     )
+    builder = cast("ScriptBuilder", vars(tidy_build)["_write_build_script"])
     with pytest.raises(tidy_build.BuildError, match="build cache"):
-        builder = cast("ScriptBuilder", vars(tidy_build)["_write_build_script"])
         _ = builder(_windows_tools(tmp_path), identity)
     assert outside.read_bytes() == b"do not overwrite"
     assert script.exists()

@@ -3026,24 +3026,24 @@ def test_progress_open_paths_reject_non_native_descriptors(
         context.setattr(os, "open", forged_open)
         context.setattr(os, "fstat", forbidden_descriptor_use)
         context.setattr(os, "close", forbidden_descriptor_use)
+        methods = {
+            "writer-lock": "_open_regular_writer_lock",
+            "stage-reader": "_open_staged_reader",
+            "directory": "_open_durability_directory",
+            "staged-owner": "_temporary_descriptor_identity",
+        }
+        call = cast(
+            "Callable[[object], object]",
+            getattr(progress, methods[entrypoint]),
+        )
+        argument: object = (
+            receipt
+            if entrypoint == "staged-owner"
+            else tmp_path
+            if entrypoint == "directory"
+            else target
+        )
         with pytest.raises(ERROR, match="native bounded integer"):
-            methods = {
-                "writer-lock": "_open_regular_writer_lock",
-                "stage-reader": "_open_staged_reader",
-                "directory": "_open_durability_directory",
-                "staged-owner": "_temporary_descriptor_identity",
-            }
-            call = cast(
-                "Callable[[object], object]",
-                getattr(progress, methods[entrypoint]),
-            )
-            argument: object = (
-                receipt
-                if entrypoint == "staged-owner"
-                else tmp_path
-                if entrypoint == "directory"
-                else target
-            )
             _ = call(argument)
     assert calls == (0 if entrypoint == "staged-owner" else 1)
 
