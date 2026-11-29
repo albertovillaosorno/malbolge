@@ -40,7 +40,10 @@ from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 class GuestEofAuditTests(unittest.TestCase):
     def test_distinct_refusals_without_artifact(self) -> None:
         for message in (
-            b"normalized frontend rejected: Unsupported; unlowered C for-statement",
+            (
+                b"normalized frontend rejected: Unsupported; unlowered C "
+                b"for-statement"
+            ),
             b"layout backend exited unsuccessfully with status 1",
         ):
             with (
@@ -71,7 +74,10 @@ class GuestEofAuditTests(unittest.TestCase):
 
     def test_ambiguous_or_other_stage_errors_are_not_accepted(self) -> None:
         messages = (
-            b"layout backend exited unsuccessfully; normalized frontend rejected",
+            (
+                b"layout backend exited unsuccessfully; normalized frontend "
+                b"rejected"
+            ),
             (
                 b"normalized frontend rejected: Unsupported; unlowered C; "
                 b"layout backend exited unsuccessfully"
@@ -121,14 +127,20 @@ class GuestEofSourceRefusalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             artifact = Path(folder) / "fixture.malbolge"
             _ = artifact.with_suffix(".c").write_text(
-                "#include <stdio.h>\nvoid stream(void) { putchar(getchar()); }\n",
+                (
+                    "#include <stdio.h>\nvoid stream(void) { "
+                    "putchar(getchar()); }\n"
+                ),
                 encoding="utf-8",
             )
             result = subprocess.CompletedProcess(
                 ["c2malbolge"],
                 1,
                 b"",
-                b"normalized frontend rejected: Unsupported; unlowered C declaration",
+                (
+                    b"normalized frontend rejected: Unsupported; unlowered C "
+                    b"declaration"
+                ),
             )
             self.assertFalse(
                 guest_or_explicit_eof_refusal(self, result, artifact)
@@ -138,7 +150,10 @@ class GuestEofSourceRefusalTests(unittest.TestCase):
     def test_crash_and_ambiguous_failure_cannot_pass_as_unsupported(
         self,
     ) -> None:
-        valid = b"normalized frontend rejected: Unsupported; unlowered C declaration"
+        valid = (
+            b"normalized frontend rejected: Unsupported; unlowered C "
+            b"declaration"
+        )
         cases = (
             (2, valid),
             (1, b"normalized frontend rejected: Unsupported"),
@@ -148,7 +163,10 @@ class GuestEofSourceRefusalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             artifact = Path(folder) / "fixture.malbolge"
             _ = artifact.with_suffix(".c").write_text(
-                "#include <stdio.h>\nvoid stream(void) { putchar(getchar()); }\n",
+                (
+                    "#include <stdio.h>\nvoid stream(void) { "
+                    "putchar(getchar()); }\n"
+                ),
                 encoding="utf-8",
             )
             for status, message in cases:
@@ -165,7 +183,10 @@ class GuestEofSourceRefusalTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             artifact = Path(folder) / "fixture.malbolge"
             _ = artifact.with_suffix(".c").write_text(
-                "#include <stdio.h>\nvoid stream(void) { putchar(getchar()); }\n",
+                (
+                    "#include <stdio.h>\nvoid stream(void) { "
+                    "putchar(getchar()); }\n"
+                ),
                 encoding="utf-8",
             )
             _ = artifact.write_bytes(b"unexpected guest")
@@ -173,7 +194,10 @@ class GuestEofSourceRefusalTests(unittest.TestCase):
                 ["c2malbolge"],
                 1,
                 b"",
-                b"normalized frontend rejected: Unsupported; unlowered C declaration",
+                (
+                    b"normalized frontend rejected: Unsupported; unlowered C "
+                    b"declaration"
+                ),
             )
             with self.assertRaises(AssertionError):
                 _ = guest_or_explicit_eof_refusal(self, result, artifact)

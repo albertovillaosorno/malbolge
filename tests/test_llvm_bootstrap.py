@@ -5072,7 +5072,10 @@ InstalledDir: /usr/bin
         (
             "/host/clang-tidy",
             "--version",
-        ): "LLVM (http://llvm.org/):\n  LLVM version 22.1.8\n  Optimized build.\n",
+        ): (
+            "LLVM (http://llvm.org/):\n  LLVM version 22.1.8\n  Optimized "
+            "build.\n"
+        ),
         (
             "/host/clang-format",
             "--version",
@@ -6429,7 +6432,10 @@ def test_linux_import_does_not_write_marker_to_substituted_stage(
         "clang version 22.1.8\nTarget: x86_64-pc-linux-gnu\nerror: forged",
         "LLVM (http://llvm.org/):\n  LLVM version 22.1.8 arbitrary suffix",
         "LLVM (http://llvm.org/):\n  LLVM version 22.1.8\nclang version 21.1.0",
-        "LLVM (http://llvm.org/):\n  LLVM version 22.1.8\n  Optimized build.\nInjected",
+        (
+            "LLVM (http://llvm.org/):\n  LLVM version 22.1.8\n  Optimized "
+            "build.\nInjected"
+        ),
     ),
 )
 def test_llvm_host_version_rejects_appended_foreign_banner_text(
