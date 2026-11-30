@@ -300,7 +300,10 @@ class StaticForLocalPipelineTests(unittest.TestCase):
                 2,
                 statements=statements.replace(
                     "            putchar(putchar(chosen));\n",
-                    "            getchar();\n            putchar(putchar(chosen));\n",
+                    (
+                        "            getchar();\n            "
+                        "putchar(putchar(chosen));\n"
+                    ),
                 ),
             )
             path.write_text(invalid, encoding="utf-8")

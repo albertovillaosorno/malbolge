@@ -70,7 +70,10 @@ class SingleC23LoopEofPublicationTests(unittest.TestCase):
             _ = source.write_text(SOURCE, encoding="utf-8")
             wrapper = folder / "main.c"
             _ = wrapper.write_text(
-                f'#include "{source}"\nint main(void) {{ emit(); return 0; }}\n',
+                (
+                    f'#include "{source}"\n'
+                    f"int main(void) {{ emit(); return 0; }}\n"
+                ),
                 encoding="utf-8",
             )
             expected = {

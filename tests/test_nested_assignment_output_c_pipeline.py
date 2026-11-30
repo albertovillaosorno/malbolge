@@ -140,7 +140,10 @@ class NestedAssignmentOutputCPipelineTests(unittest.TestCase):
             source(output="putchar(byte = putchar(getchar()));"),
             source(output="putchar(byte = getchar(), byte);"),
             source(
-                output="putchar(byte = getchar());\n        getchar();\n        putchar(byte);"
+                output=(
+                    "putchar(byte = getchar());\n        getchar();\n        "
+                    "putchar(byte);"
+                )
             ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:

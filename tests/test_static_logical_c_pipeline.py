@@ -145,7 +145,9 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
                         self.assertEqual(guest.stdout, expected)
                         self.assertEqual(
                             guest.stderr,
-                            f"malbolge-steps-v1:{8 if selected else 7}\n".encode(),
+                            (
+                                f"malbolge-steps-v1:{8 if selected else 7}\n"
+                            ).encode(),
                         )
 
     def test_nested_logical_predicates_execute_guest_oracles(self) -> None:

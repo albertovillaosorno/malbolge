@@ -33,9 +33,9 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = (
-    ROOT
-    / "tests/compiler/c-frontend/accepted/local_skipped_ternary_logical_fibonacci.c"
+SOURCE = ROOT / (
+    "tests/compiler/c-frontend/accepted/"
+    "local_skipped_ternary_logical_fibonacci.c"
 )
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 VM = ROOT / ".cache/rust/target/debug/malbolge"

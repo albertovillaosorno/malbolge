@@ -104,7 +104,10 @@ class TwoDigitStaticForCPipelineTests(unittest.TestCase):
                         self.assertEqual(vm.stdout, expected)
                         self.assertEqual(
                             vm.stderr,
-                            f"malbolge-steps-v1:{reads + len(expected) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{reads + len(expected) + 1}\n"
+                            ).encode(),
                         )
 
     def test_nested_two_digit_counter_keeps_distinct_runtime_reads(

@@ -132,7 +132,9 @@ class NestedSkippedArithmeticPipelineTests(unittest.TestCase):
                         self.assertEqual(run.stdout, oracle(reverse))
                         self.assertEqual(
                             run.stderr,
-                            f"malbolge-steps-v1:{41 if reverse else 43}\n".encode(),
+                            (
+                                f"malbolge-steps-v1:{41 if reverse else 43}\n"
+                            ).encode(),
                         )
 
     def test_selected_undefined_arithmetic_and_skipped_effects_refuse(

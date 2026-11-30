@@ -189,7 +189,10 @@ class NestedCommaCPipelineTests(unittest.TestCase):
                     )
                     self.assertEqual(
                         guest.stderr,
-                        f"malbolge-steps-v1:{reads + len(output_positions) + 1}\n".encode(),
+                        (
+                            "malbolge-steps-v1:"
+                            f"{reads + len(output_positions) + 1}\n"
+                        ).encode(),
                     )
 
     def test_sixteen_nested_comma_writes_bounded_and_seventeen_refused(

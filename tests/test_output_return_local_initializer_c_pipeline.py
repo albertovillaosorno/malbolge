@@ -196,7 +196,9 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                         self.assertEqual(guest.stdout, oracle)
                         self.assertEqual(
                             guest.stderr,
-                            f"malbolge-steps-v1:{count + len(oracle) + 1}\n".encode(),
+                            (
+                                f"malbolge-steps-v1:{count + len(oracle) + 1}\n"
+                            ).encode(),
                         )
 
     def test_unproved_initializers_refuse_before_publication(self) -> None:

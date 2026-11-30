@@ -144,7 +144,10 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
                         self.assertEqual(guest.stdout, bytes(output))
                         self.assertEqual(
                             guest.stderr,
-                            f"malbolge-steps-v1:{cursor + len(output) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{cursor + len(output) + 1}\n"
+                            ).encode(),
                         )
 
     def test_dynamic_or_effectful_predicates_refuse_artifact(self) -> None:

@@ -165,7 +165,10 @@ class NestedCByteEchoPipelineTests(unittest.TestCase):
                         self.assertEqual(vm.stdout, expected)
                         self.assertEqual(
                             vm.stderr,
-                            f"malbolge-steps-v1:{len(depths) + sum(depths) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{len(depths) + sum(depths) + 1}\n"
+                            ).encode(),
                         )
 
     def test_source_effect_mutations_never_publish(self) -> None:

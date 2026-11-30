@@ -193,7 +193,10 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
                             self.assertEqual(result.stdout, bytes(expected))
                             self.assertEqual(
                                 result.stderr,
-                                f"malbolge-steps-v1:{1 + reads + len(expected)}\n".encode(),
+                                (
+                                    "malbolge-steps-v1:"
+                                    f"{1 + reads + len(expected)}\n"
+                                ).encode(),
                             )
 
     def test_selected_else_loop_overwrites_outer_input_identity(self) -> None:

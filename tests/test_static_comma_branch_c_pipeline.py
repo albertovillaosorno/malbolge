@@ -266,7 +266,8 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
                 "        putchar(first);\n    }\n"
             ),
             (
-                "    int first = getchar();\n    if (1) putchar((getchar(), first));\n"
+                "    int first = getchar();\n    if (1) putchar((getchar(),"
+                " first));\n"
             ),
             (
                 "    if (0) {\n        putchar((getchar(), getchar()));\n"

@@ -115,7 +115,10 @@ class NestedCountedLoopSignedEofTests(unittest.TestCase):
                 )
                 wrapper = folder / "main.c"
                 _ = wrapper.write_text(
-                    f'#include "{source}"\nint main(void) {{ emit(); return 0; }}\n',
+                    (
+                        f'#include "{source}"\n'
+                        f"int main(void) {{ emit(); return 0; }}\n"
+                    ),
                     encoding="utf-8",
                 )
                 expected = {data: oracle(name, trips, data) for data in VECTORS}

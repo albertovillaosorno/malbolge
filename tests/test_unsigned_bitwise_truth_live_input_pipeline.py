@@ -80,9 +80,9 @@ class _GoldenIdentity(TypedDict):
 @final
 class UnsignedBitwiseTruthGuestParityTests(unittest.TestCase):
     def test_pinned_clang_golden_matches_source(self) -> None:
-        golden = (
-            ROOT
-            / "tests/compiler/c-frontend/golden/unsigned_bitwise_truth_live_input.json"
+        golden = ROOT / (
+            "tests/compiler/c-frontend/golden/"
+            "unsigned_bitwise_truth_live_input.json"
         )
         parsed = cast(
             "_GoldenIdentity", json.loads(golden.read_text(encoding="utf-8"))
@@ -134,7 +134,10 @@ class UnsignedBitwiseTruthGuestParityTests(unittest.TestCase):
             if CLANG.is_file():
                 wrapper = directory / "native-oracle.c"
                 _ = wrapper.write_text(
-                    f'#include "{SOURCE}"\nint main(void) {{ emit(); return 0; }}\n',
+                    (
+                        f'#include "{SOURCE}"\n'
+                        f"int main(void) {{ emit(); return 0; }}\n"
+                    ),
                     encoding="utf-8",
                 )
                 for optimization in ("-O0", "-O2"):
