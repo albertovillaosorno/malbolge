@@ -36,7 +36,7 @@ from __future__ import annotations
 
 import builtins
 from dataclasses import dataclass
-from decimal import Decimal as _native_decimal
+from decimal import Decimal as _NativeDecimal
 from enum import StrEnum
 import math
 from typing import TYPE_CHECKING
@@ -815,27 +815,27 @@ def _validate_behavior_evidence(evidence: BehaviorEvidence) -> None:
         _,
         _,
     ) = _behavior_evidence_fields(evidence)
-    similarity = _require_evidence_similarity(similarity_value)
-    matched = _require_evidence_count(
+    similarity_value = _require_evidence_similarity(similarity_value)
+    matched_count = _require_evidence_count(
         matched_count, "matched identity probe count", _ZERO
     )
-    total = _require_evidence_count(
+    total_count = _require_evidence_count(
         total_count, "total identity probe count", _ONE
     )
-    if matched > total:
+    if matched_count > total_count:
         message = "matched identity probe count cannot exceed total"
         raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
-    if similarity != matched / total:
+    if similarity_value != matched_count / total_count:
         message = "behavior evidence similarity does not match probe counts"
         raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
-    apply = _require_string_tuple(apply_values, "corrections to apply")
-    skip = _require_string_tuple(skip_values, "corrections to skip")
-    if _NATIVE_LEN(apply) != _NATIVE_LEN(_NATIVE_SET(apply)) or _NATIVE_LEN(
-        skip
-    ) != _NATIVE_LEN(_NATIVE_SET(skip)):
+    apply_values = _require_string_tuple(apply_values, "corrections to apply")
+    skip_values = _require_string_tuple(skip_values, "corrections to skip")
+    if _NATIVE_LEN(apply_values) != _NATIVE_LEN(
+        _NATIVE_SET(apply_values)
+    ) or _NATIVE_LEN(skip_values) != _NATIVE_LEN(_NATIVE_SET(skip_values)):
         message = "behavior correction routes must not contain duplicates"
         raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
-    if _NATIVE_SET(apply) & _NATIVE_SET(skip):
+    if _NATIVE_SET(apply_values) & _NATIVE_SET(skip_values):
         message = "behavior correction routes must be disjoint"
         raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
     _ = _require_string_tuple(
@@ -966,15 +966,11 @@ _BEHAVIOR_EVIDENCE_INIT = cast(
 
 
 def _new_behavior_evidence(
-    similarity: float,
-    matched_identity_probes: int,
-    total_identity_probes: int,
-    corrections_to_apply: tuple[str, ...],
-    corrections_to_skip: tuple[str, ...],
-    reasons: tuple[str, ...],
     profile: BehaviorProfile,
     observations: BehaviorObservations,
     minimum_similarity: float,
+    *,
+    decision: tuple[int, tuple[str, ...], tuple[str, ...], tuple[str, ...]],
 ) -> BehaviorEvidence:
     """Validate internal decisions without late evidence class constructors.
 
@@ -982,14 +978,17 @@ def _new_behavior_evidence(
         The validated internally constructed evidence record.
 
     """
+    matched, apply, skip, reasons = decision
+    total = _NATIVE_LEN(_profile_fields(profile)[0])
+    similarity = matched / total
     evidence = _NATIVE_OBJECT_NEW(_NATIVE_BEHAVIOR_EVIDENCE_TYPE)
     _BEHAVIOR_EVIDENCE_INIT(
         evidence,
         similarity,
-        matched_identity_probes,
-        total_identity_probes,
-        corrections_to_apply,
-        corrections_to_skip,
+        matched,
+        total,
+        apply,
+        skip,
         reasons,
         profile,
         observations,
@@ -1199,7 +1198,7 @@ def _below_similarity_threshold(
     # Rounded division may equal a threshold that is slightly above the true
     # ratio (for example 1/11). Interpret the input float's canonical decimal,
     # consistently with source-binding thresholds, without losing precision.
-    numerator, denominator = _native_decimal(
+    numerator, denominator = _NativeDecimal(
         _NATIVE_STR(minimum)
     ).as_integer_ratio()
     return matched * denominator < total * numerator
@@ -1253,24 +1252,22 @@ def _validate_behavior_evidence_binding(evidence: BehaviorEvidence) -> None:
         minimum_value,
     ) = _behavior_evidence_fields(evidence)
     _require_behavior_evidence_sources(profile, observations)
-    minimum = _validate_fraction(
+    minimum_value = _validate_fraction(
         "behavior evidence minimum_similarity", minimum_value
     )
-    matched, apply, skip, reasons = _behavior_decision(
-        profile, observations, minimum
-    )
+    decision = _behavior_decision(profile, observations, minimum_value)
     if (
-        matched != matched_count
+        decision[0] != matched_count
         or _NATIVE_LEN(_profile_fields(profile)[0]) != total_count
     ):
         message = "behavior evidence probe counts do not match observations"
         raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
-    if (apply, skip) != (apply_values, skip_values):
+    if decision[1:3] != (apply_values, skip_values):
         message = (
             "behavior evidence correction routes do not match observations"
         )
         raise _NATIVE_BEHAVIOR_POLICY_ERROR(message)
-    if reasons != _BEHAVIOR_REASONS_SLOT.__get__(
+    if decision[3] != _BEHAVIOR_REASONS_SLOT.__get__(
         evidence, _NATIVE_BEHAVIOR_EVIDENCE_TYPE
     ):
         message = "behavior evidence reasons do not match observations"
@@ -1310,20 +1307,12 @@ def evaluate_behavior(
     validated_minimum = _validate_fraction(
         "minimum_similarity", minimum_similarity
     )
-    matched, apply, skip, reasons = _behavior_decision(
-        profile, observations, validated_minimum
-    )
-    total = _NATIVE_LEN(_profile_fields(profile)[0])
+    decision = _behavior_decision(profile, observations, validated_minimum)
     return _new_behavior_evidence(
-        similarity=matched / total,
-        matched_identity_probes=matched,
-        total_identity_probes=total,
-        corrections_to_apply=apply,
-        corrections_to_skip=skip,
-        reasons=reasons,
-        profile=profile,
-        observations=observations,
-        minimum_similarity=validated_minimum,
+        profile,
+        observations,
+        validated_minimum,
+        decision=decision,
     )
 
 
