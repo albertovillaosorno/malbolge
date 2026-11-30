@@ -32,6 +32,7 @@ from dataclasses import field as dataclass_field
 import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess as sp
 import tempfile
 from typing import Final
@@ -776,10 +777,812 @@ class SourceScalarProvenanceTests(unittest.TestCase):
                     )
                     verify_genuine(source, normalized(source), b"A")
 
+    def test_c32_unsigned_long_declarations(self) -> None:
+        """Preserve C32 long spellings and reject wider local arithmetic."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for index, spelling in enumerate((
+                "unsigned long",
+                "long /* width */ unsigned int",
+            )):
+                with self.subTest(spelling=spelling):
+                    source = Path(scratch) / f"long-{index}.c"
+                    _ = source.write_text(
+                        scalar_program((
+                            f"{spelling} a = 60UL;",
+                            f"{spelling} b = 4UL;",
+                            "++a;",
+                            f"{spelling} result = a + b;",
+                            "putchar(result);",
+                        )),
+                        encoding="utf-8",
+                    )
+                    verify_genuine(source, normalized(source), b"A")
+            wider = Path(scratch) / "wider.c"
+            _ = wider.write_text(
+                scalar_program((
+                    "unsigned long long a = 60ULL, b = 4ULL;",
+                    "++a;",
+                    "unsigned long long result = a + b;",
+                    "putchar(result);",
+                )),
+                encoding="utf-8",
+            )
+            verify_refusal(wider, normalized(wider), "wide-type")
+
+    def test_source_authenticated_unsigned_identity_casts(self) -> None:
+        """Preserve all 32 bits across explicitly typed unsigned operands."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        cases = (
+            ("(unsigned)(a + b)", b"A"),
+            ("(unsigned long)(a + b)", b"A"),
+            ("(long /* width */ unsigned int)(a + b)", b"A"),
+            ("(unsigned)a", b"="),
+            ("(unsigned long)65U", b"A"),
+            ("((unsigned)(a + 4294967295U)) & 255U", b"<"),
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for index, (expression, expected) in enumerate(cases):
+                with self.subTest(expression=expression):
+                    source = Path(scratch) / f"identity-{index}.c"
+                    _ = source.write_text(
+                        scalar_program((
+                            "unsigned a = 60U;",
+                            "unsigned b = 4U;",
+                            "++a;",
+                            f"unsigned result = {expression};",
+                            "putchar(result);",
+                        )),
+                        encoding="utf-8",
+                    )
+                    wire = normalized(source)
+                    verify_genuine(source, wire, expected)
+                    verify_missing_source_refusal(source, wire)
+
+    def test_unsigned_identity_cast_rejects_forged_metadata(self) -> None:
+        """Neither a forged cast value nor unrelated type may publish."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "cast.c"
+            original = scalar_program((
+                "unsigned a = 60U;",
+                "unsigned b = 4U;",
+                "++a;",
+                "unsigned result = (unsigned)65U;",
+                "putchar(result);",
+            ))
+            _ = source.write_text(original, encoding="utf-8")
+            wire = normalized(source)
+            verify_genuine(source, wire, b"A")
+            for field, value in (
+                ("constant_integer", "66"),
+                ("type", "i32"),
+                ("operation", "lvalue-to-rvalue"),
+                ("name", "forged"),
+            ):
+                artifact, nodes = ast(wire)
+                identity = next(
+                    node for node in nodes if node.get("operation") == "no-op"
+                )
+                identity[field] = value
+                verify_refusal(source, json.dumps(artifact).encode(), field)
+            # Keep every source coordinate fixed while changing signedness.
+            _ = source.write_text(
+                original.replace("(unsigned)", "(signed  )"), encoding="utf-8"
+            )
+            verify_refusal(
+                source, source_digest_for(wire, source), "false-cast-spelling"
+            )
+            _ = source.write_text(
+                original.replace("(unsigned)", "(unsigned long long)"),
+                encoding="utf-8",
+            )
+            verify_refusal(source, normalized(source), "wide-cast")
+
+    def test_signed_local_narrowing_rejects_forged_evidence(self) -> None:
+        """Bind one signed read, aliases, narrowing and every output call."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = scalar_program((
+            "int current = getchar();",
+            "int saved = current;",
+            "putchar((unsigned char)current);",
+            "putchar(putchar(putchar((unsigned char)saved)));",
+        ))
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "signed-local.c"
+            _ = source.write_text(original, encoding="utf-8")
+            wire = normalized(source)
+            verify_genuine(source, wire, b"\xff" * 4)
+            verify_missing_source_refusal(source, wire)
+            for node_id, field, value in (
+                (29, "type", "i32"),
+                (29, "operation", "no-op"),
+                (28, "parent", 19),
+                (31, "reference", "current@46"),
+                (19, "constant_integer", "0"),
+            ):
+                with self.subTest(node=node_id, field=field):
+                    artifact, nodes = ast(wire)
+                    node = next(node for node in nodes if node["id"] == node_id)
+                    node[field] = value
+                    verify_refusal(
+                        source,
+                        json.dumps(artifact).encode(),
+                        f"{node_id}-{field}",
+                    )
+            artifact, nodes = ast(wire)
+            verify_refusal(
+                source, remove_subtrees(artifact, nodes, {19}), "omitted-output"
+            )
+            _ = source.write_text(
+                original.replace("(unsigned char)", "(signed   char)"),
+                encoding="utf-8",
+            )
+            verify_refusal(
+                source, source_digest_for(wire, source), "false-narrowing"
+            )
+
+    def test_signed_local_narrowing_rejects_unproved_effects(self) -> None:
+        """The single-resident-byte mode keeps its closed effect bounds."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        cases = (
+            ("putchar((unsigned char)(current + 1));",),
+            ("putchar(" * 17 + "(unsigned char)current" + ")" * 17 + ";",),
+            ("putchar((unsigned char)current);",) * 17,
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for index, statements in enumerate(cases):
+                with self.subTest(case=index):
+                    source = Path(scratch) / f"effect-{index}.c"
+                    _ = source.write_text(
+                        scalar_program((
+                            "int current = getchar();",
+                            *statements,
+                        )),
+                        encoding="utf-8",
+                    )
+                    verify_refusal(source, normalized(source), "unproved")
+
+    def test_signed_local_discard_schedule_rejects_forged_evidence(
+        self,
+    ) -> None:
+        """Bind discarded reads to both source ends and reject omissions."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = scalar_program((
+            "getchar();",
+            "int current = getchar();",
+            "putchar((unsigned char)current);",
+            "getchar();",
+        ))
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "discarded.c"
+            _ = source.write_text(original, encoding="utf-8")
+            wire = normalized(source)
+            verify_genuine(source, wire, b"\xff")
+            verify_missing_source_refusal(source, wire)
+            _, nodes = ast(wire)
+            calls = [
+                node
+                for node in nodes
+                if node.get("kind") == "call-expression"
+                and node.get("reference") == "external:getchar"
+            ]
+            self.assertEqual(len(calls), 3)
+            for call in (calls[0], calls[-1]):
+                node_id = cast("int", call["id"])
+                artifact, nodes = ast(wire)
+                verify_refusal(
+                    source,
+                    remove_subtrees(artifact, nodes, {node_id}),
+                    f"omitted-read-{node_id}",
+                )
+            _ = source.write_text(
+                original.replace("getchar();", "getchar() ", 1),
+                encoding="utf-8",
+            )
+            verify_refusal(
+                source, source_digest_for(wire, source), "missing-semicolon"
+            )
+
+    def test_signed_local_discard_schedule_rejects_outside_bounds(self) -> None:
+        """The bounded schedule cannot admit excess reads or reorder I/O."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        center = ("int current = getchar();", "putchar(current);")
+        cases = (
+            ("getchar();",) * 11 + center,
+            ("getchar();",) * 10 + center + ("getchar();",) * 6,
+            center + ("getchar();",) * 16,
+            (*center, "getchar();", "putchar(current);"),
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for index, statements in enumerate(cases):
+                with self.subTest(case=index):
+                    source = Path(scratch) / f"schedule-{index}.c"
+                    _ = source.write_text(
+                        scalar_program(statements), encoding="utf-8"
+                    )
+                    verify_refusal(source, normalized(source), "unproved")
+
+    def test_signed_local_rebinding_rejects_forged_identity(self) -> None:
+        """An overwritten binding must not retroactively update its aliases."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = scalar_program((
+            "int first = getchar();",
+            "int saved = first;",
+            "saved = getchar();",
+            "int current = saved;",
+            "putchar(current);",
+            "putchar(putchar((unsigned char)saved));",
+        ))
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "rebinding.c"
+            _ = source.write_text(original, encoding="utf-8")
+            wire = normalized(source)
+            verify_genuine(source, wire, b"\xff" * 3)
+            verify_missing_source_refusal(source, wire)
+            _, nodes = ast(wire)
+            first = next(
+                node["reference"]
+                for node in nodes
+                if node.get("kind") == "variable-declaration"
+                and node.get("name") == "first"
+            )
+            for node_id in (13, 20, 25, 35):
+                with self.subTest(node=node_id):
+                    artifact, nodes = ast(wire)
+                    node = next(node for node in nodes if node["id"] == node_id)
+                    self.assertEqual(node["kind"], REFERENCE)
+                    node["reference"] = first
+                    verify_refusal(
+                        source,
+                        json.dumps(artifact).encode(),
+                        f"stale-{node_id}",
+                    )
+            artifact, nodes = ast(wire)
+            verify_refusal(
+                source, remove_subtrees(artifact, nodes, {12}), "omitted-read"
+            )
+
+    def test_signed_local_double_cluster_rejects_forged_identity(self) -> None:
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = scalar_program((
+            "getchar();",
+            "int first = getchar();",
+            "int saved = first;",
+            "putchar(saved);",
+            "getchar();",
+            "int second = getchar();",
+            "saved = second;",
+            "putchar(saved);",
+            "getchar();",
+        ))
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "double-local.c"
+            _ = source.write_text(original, encoding="utf-8")
+            wire = normalized(source)
+            verify_genuine(source, wire, b"\xff\xff")
+            verify_missing_source_refusal(source, wire)
+            _, nodes = ast(wire)
+            first = next(
+                node["reference"]
+                for node in nodes
+                if node.get("kind") == "variable-declaration"
+                and node.get("name") == "first"
+            )
+            # Changing the copy's origin or the last output must not cause
+            # a source-authenticated second read to reuse the first byte.
+            reference_ids = [
+                cast("int", node["id"])
+                for node in nodes
+                if node.get("kind") == REFERENCE
+                and isinstance(node.get("reference"), str)
+                and not cast("str", node["reference"]).startswith("external:")
+            ]
+            for node_id in reference_ids[-2:]:
+                with self.subTest(node=node_id):
+                    artifact, nodes = ast(wire)
+                    node = next(node for node in nodes if node["id"] == node_id)
+                    node["reference"] = first
+                    verify_refusal(
+                        source,
+                        json.dumps(artifact).encode(),
+                        f"stale-{node_id}",
+                    )
+            artifact, nodes = ast(wire)
+            second = next(
+                cast("int", node["parent"])
+                for node in nodes
+                if node.get("kind") == "variable-declaration"
+                and node.get("name") == "second"
+            )
+            verify_refusal(
+                source, remove_subtrees(artifact, nodes, {second}), "omitted"
+            )
+            _, nodes = ast(wire)
+            read_ids = [
+                cast("int", node["id"])
+                for node in nodes
+                if node.get("kind") == "call-expression"
+                and node.get("reference") == "external:getchar"
+            ]
+            self.assertEqual(len(read_ids), 5)
+            for node_id in (read_ids[0], read_ids[2], read_ids[4]):
+                with self.subTest(omitted=node_id):
+                    artifact, nodes = ast(wire)
+                    verify_refusal(
+                        source,
+                        remove_subtrees(artifact, nodes, {node_id}),
+                        f"omitted-discard-{node_id}",
+                    )
+
+    def test_signed_fresh_clusters_require_every_original_effect(self) -> None:
+        """Reject removed effects and stale aliases in fresh-pair schedules."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = scalar_program((
+            "getchar();",
+            "int first = getchar();",
+            "int saved = first;",
+            "putchar(saved);",
+            "getchar();",
+            "int second = getchar();",
+            "saved = second;",
+            "putchar(saved);",
+            "getchar();",
+            "int third = getchar();",
+            "saved = third;",
+            "putchar(putchar(saved));",
+            "getchar();",
+        ))
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "fresh-pair.c"
+            _ = source.write_text(original, encoding="utf-8")
+            wire = normalized(source)
+            verify_genuine(source, wire, b"\xff" * 4)
+            verify_missing_source_refusal(source, wire)
+            _, nodes = ast(wire)
+            read_ids = [
+                node["id"]
+                for node in nodes
+                if node.get("kind") == CALL
+                and node.get("reference") == "external:getchar"
+            ]
+            write_ids = [
+                node["id"]
+                for node in nodes
+                if node.get("kind") == CALL
+                and node.get("reference") == "external:putchar"
+            ]
+            self.assertEqual(len(read_ids), 7)
+            self.assertEqual(len(write_ids), 4)
+            for node_id in (*read_ids, *write_ids):
+                with self.subTest(omitted=node_id):
+                    artifact, nodes = ast(wire)
+                    verify_refusal(
+                        source,
+                        remove_subtrees(artifact, nodes, {node_id}),
+                        f"omitted-{node_id}",
+                    )
+            artifact, nodes = ast(wire)
+            first = next(
+                node["reference"]
+                for node in nodes
+                if node.get("kind") == "variable-declaration"
+                and node.get("name") == "first"
+            )
+            last = next(
+                node
+                for node in reversed(nodes)
+                if node.get("kind") == REFERENCE
+                and str(node.get("reference")).startswith("saved@")
+            )
+            last["reference"] = first
+            verify_refusal(source, json.dumps(artifact).encode(), "stale-first")
+
+    def test_saved_signed_reads_require_original_bindings(self) -> None:
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        statements = (
+            "int left = getchar();",
+            "int right = getchar();",
+            "putchar(right);",
+            "putchar(left);",
+            "putchar(right);",
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "saved.c"
+            _ = source.write_text(scalar_program(statements), encoding="utf-8")
+            wire = normalized(source)
+            verify_genuine(source, wire, b"\xff" * 3)
+            verify_missing_source_refusal(source, wire)
+            _, nodes = ast(wire)
+            effect_ids = [
+                node["id"]
+                for node in nodes
+                if node.get("kind") == CALL
+                and node.get("reference")
+                in {"external:getchar", "external:putchar"}
+            ]
+            self.assertEqual(len(effect_ids), 5)
+            for node_id in effect_ids:
+                artifact, nodes = ast(wire)
+                verify_refusal(
+                    source,
+                    remove_subtrees(artifact, nodes, {node_id}),
+                    f"omitted-saved-{node_id}",
+                )
+            artifact, nodes = ast(wire)
+            left = next(
+                node["reference"]
+                for node in nodes
+                if node.get("kind") == "variable-declaration"
+                and node.get("name") == "left"
+            )
+            last = next(
+                node
+                for node in reversed(nodes)
+                if node.get("kind") == REFERENCE
+                and str(node.get("reference")).startswith("right@")
+            )
+            last["reference"] = left
+            verify_refusal(
+                source, json.dumps(artifact).encode(), "forged-saved-binding"
+            )
+            for index, extra in enumerate((
+                "putchar(left + right);",
+                "right = getchar();",
+                "putchar(getchar());",
+            )):
+                _ = source.write_text(
+                    scalar_program((*statements, extra)), encoding="utf-8"
+                )
+                verify_refusal(
+                    source, normalized(source), f"unsupported-saved-{index}"
+                )
+            _ = source.write_text(
+                scalar_program((
+                    *statements[:2],
+                    *("putchar(left);", "putchar(right);") * 9,
+                )),
+                encoding="utf-8",
+            )
+            verify_refusal(source, normalized(source), "oversized-saved")
+
+    def test_interleaved_retained_signed_reads_prove_every_effect(self) -> None:
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        statements = (
+            "getchar();",
+            "int first = getchar();",
+            "putchar(first);",
+            "getchar();",
+            "int second = getchar();",
+            "putchar(second);",
+            "putchar(first);",
+            "int third = getchar();",
+            "putchar(putchar((unsigned char)second));",
+            "putchar(third);",
+            "putchar(first);",
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "retained.c"
+            _ = source.write_text(scalar_program(statements), encoding="utf-8")
+            wire = normalized(source)
+            verify_genuine(source, wire, b"\xff" * 7)
+            verify_missing_source_refusal(source, wire)
+            _, nodes = ast(wire)
+            effect_ids = [
+                node["id"]
+                for node in nodes
+                if node.get("kind") == CALL
+                and node.get("reference")
+                in {"external:getchar", "external:putchar"}
+            ]
+            self.assertEqual(len(effect_ids), 12)
+            for node_id in effect_ids:
+                with self.subTest(omitted=node_id):
+                    artifact, nodes = ast(wire)
+                    verify_refusal(
+                        source,
+                        remove_subtrees(artifact, nodes, {node_id}),
+                        f"omitted-retained-{node_id}",
+                    )
+            artifact, nodes = ast(wire)
+            third = next(
+                node["reference"]
+                for node in nodes
+                if node.get("kind") == "variable-declaration"
+                and node.get("name") == "third"
+            )
+            early = next(
+                node
+                for node in nodes
+                if node.get("kind") == REFERENCE
+                and str(node.get("reference")).startswith("first@")
+            )
+            early["reference"] = third
+            verify_refusal(
+                source, json.dumps(artifact).encode(), "future-retained-binding"
+            )
+            for index, invalid in enumerate((
+                (*statements, "getchar();"),
+                ("getchar();", *("getchar();",) * 10, *statements[1:]),
+                (*statements[:4], *("getchar();",) * 6, *statements[4:]),
+                (*statements[:4], "putchar(first);", *statements[4:]),
+                (*statements, "first = getchar();"),
+                (*statements, "putchar(first + third);"),
+                (*statements[:2], *("putchar(first);",) * 4, *statements[3:]),
+                (
+                    *(f"int value{i} = getchar();" for i in range(9)),
+                    *(f"putchar(value{i});" for i in reversed(range(9))),
+                ),
+            )):
+                _ = source.write_text(scalar_program(invalid), encoding="utf-8")
+                verify_refusal(
+                    source, normalized(source), f"unsupported-retained-{index}"
+                )
+
+    def test_signed_dead_tail_requires_every_original_effect(self) -> None:
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        cases = (
+            (
+                ("getchar();", "putchar(putchar(getchar()));", "getchar();"),
+                2,
+                3,
+            ),
+            (
+                (
+                    "int current = getchar();",
+                    "putchar(current);",
+                    "putchar(putchar(putchar(current)));",
+                    "current = getchar();",
+                    "getchar();",
+                ),
+                4,
+                3,
+            ),
+            (
+                (
+                    "int current = getchar();",
+                    "putchar(current);",
+                    "current = getchar();",
+                    "putchar(putchar(current));",
+                    "current = getchar();",
+                    "getchar();",
+                ),
+                3,
+                4,
+            ),
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for index, (statements, output_count, read_count) in enumerate(
+                cases
+            ):
+                with self.subTest(case=index):
+                    source = Path(scratch) / f"dead-tail-{index}.c"
+                    _ = source.write_text(
+                        scalar_program(statements), encoding="utf-8"
+                    )
+                    wire = normalized(source)
+                    verify_genuine(source, wire, b"\xff" * output_count)
+                    verify_missing_source_refusal(source, wire)
+                    _, nodes = ast(wire)
+                    reads = [
+                        cast("int", node["id"])
+                        for node in nodes
+                        if node.get("kind") == "call-expression"
+                        and node.get("reference") == "external:getchar"
+                    ]
+                    self.assertEqual(len(reads), read_count)
+                    for read_id in reads:
+                        artifact, nodes = ast(wire)
+                        verify_refusal(
+                            source,
+                            remove_subtrees(artifact, nodes, {read_id}),
+                            f"omitted-read-{read_id}",
+                        )
+
+    def test_signed_local_rebinding_rejects_live_prior_input(self) -> None:
+        """Reject stale values, unlinked reads and excess output clusters."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        cases = (
+            (
+                "int current = getchar();",
+                "int saved = current;",
+                "current = getchar();",
+                "putchar(saved);",
+                "putchar(current);",
+            ),
+            (
+                "int first = getchar();",
+                "int current = getchar();",
+                "current = first;",
+                "putchar(current);",
+            ),
+            (
+                "int current = getchar();",
+                "int saved = current;",
+                "putchar(current);",
+                "current = getchar();",
+                "putchar(saved);",
+            ),
+            (
+                "int current = getchar();",
+                *("putchar(current);",) * 4,
+                "current = getchar();",
+                "putchar(current);",
+            ),
+            (
+                "int current = getchar();",
+                "putchar(current);",
+                "current = getchar();",
+                *("putchar(current);",) * 17,
+            ),
+            (
+                *("getchar();",) * 11,
+                "int current = getchar();",
+                "putchar(current);",
+                "current = getchar();",
+                "putchar(current);",
+            ),
+            (
+                "int current = getchar();",
+                "putchar(current);",
+                "current = getchar();",
+                "putchar(current);",
+                *("getchar();",) * 17,
+            ),
+            (
+                "int current = getchar();",
+                "putchar(current);",
+                *("current = getchar();", "putchar(current);") * 8,
+            ),
+            (
+                "int current = getchar();",
+                "putchar(current);",
+                *("current = getchar();",) * 8,
+                "putchar(current);",
+            ),
+            (
+                "int current = getchar();",
+                *("current = getchar();",) * 11,
+                "putchar(current);",
+            ),
+            (
+                "int current = getchar();",
+                "getchar();",
+                "putchar(current);",
+            ),
+            (
+                "int current = getchar();",
+                "getchar();",
+                "int saved = current;",
+                "current = getchar();",
+                "putchar(saved);",
+                "putchar(current);",
+            ),
+            (
+                "int current = getchar();",
+                *("getchar();",) * 10,
+                "current = getchar();",
+                "putchar(current);",
+            ),
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for index, statements in enumerate(cases):
+                with self.subTest(case=index):
+                    source = Path(scratch) / f"rebinding-{index}.c"
+                    _ = source.write_text(
+                        scalar_program(statements), encoding="utf-8"
+                    )
+                    verify_refusal(source, normalized(source), "unlinked")
+
+    def test_three_ordered_signed_rebindings_publish(self) -> None:
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        statements = (
+            "int current = getchar();",
+            "putchar(current);",
+            "current = getchar();",
+            "putchar(current);",
+            "current = getchar();",
+            "putchar(current);",
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "ordered-rebindings.c"
+            _ = source.write_text(scalar_program(statements), encoding="utf-8")
+            verify_genuine(source, normalized(source), b"\xff" * 3)
+
+    def test_c32_unsigned_cast_fibonacci_stream(self) -> None:
+        """Compile the whole bounded recurrence with explicit identity casts."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted"
+            / "local_masked_fibonacci_branch_stream.c"
+        ).read_text(encoding="utf-8")
+        variant = original.replace(
+            "(a + b) & 255U", "(unsigned long)(a + b) & 255U"
+        ).replace("a = b;", "a = (unsigned)b;")
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "cast-fibonacci.c"
+            _ = source.write_text(variant, encoding="utf-8")
+            verify_genuine(
+                source,
+                normalized(source),
+                bytes.fromhex("02191f08170f020d03101303"),
+            )
+
+    def test_c32_unsigned_long_loop_and_branch(self) -> None:
+        """Run the complete bounded Fibonacci stream with C32 long locals."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted"
+            / "local_masked_fibonacci_branch_stream.c"
+        ).read_text(encoding="utf-8")
+        variant = original.replace("unsigned ", "unsigned long ")
+        variant = re.sub(r"(?<=[0-9A-F])U\b", "UL", variant)
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "long-fibonacci.c"
+            _ = source.write_text(variant, encoding="utf-8")
+            verify_genuine(
+                source,
+                normalized(source),
+                bytes.fromhex("02191f08170f020d03101303"),
+            )
+
 
 @final
 class SourceCommentTriviaTests(unittest.TestCase):
     """Authenticate physical comments without accepting hidden effects."""
+
+    def test_multiline_comments_before_includes(self) -> None:
+        """Block comments do not obstruct a trusted include directive."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = source_text("++a")
+        prefixes = (
+            "/* documentation\n   continues */ ",
+            "#include <stdlib.h>\r\n/* first\r\n */ /* second */ ",
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for index, prefix in enumerate(prefixes):
+                with self.subTest(prefix=prefix):
+                    source = Path(scratch) / f"preamble-{index}.c"
+                    _ = source.write_text(prefix + original, encoding="utf-8")
+                    verify_genuine(source, normalized(source), b"A")
+
+    def test_multiline_comments_inside_includes(self) -> None:
+        """Block comments can span physical lines inside trusted directives."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = source_text("++a")
+        directives = (
+            "# /* before\n keyword */ include <stdio.h>",
+            "#include /* before\n header */ <stdio.h>",
+            "#include <stdio.h> /* after\n header */",
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for index, directive in enumerate(directives):
+                with self.subTest(directive=directive):
+                    source = Path(scratch) / f"directive-{index}.c"
+                    text = original.replace("#include <stdio.h>", directive)
+                    _ = source.write_text(text, encoding="utf-8")
+                    verify_genuine(source, normalized(source), b"A")
 
     def test_literal_backslashes_in_comments(self) -> None:
         """Distinguish ordinary comment bytes from possible line splices."""
@@ -790,6 +1593,8 @@ class SourceCommentTriviaTests(unittest.TestCase):
         variants = (
             original.replace("keep this comment", r"path C:\src\file.c"),
             original.replace(line, r"path C:\src\file.c"),
+            original + "// terminal path C:\\",
+            original + "// terminal path C:\\ ",
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for index, variant in enumerate(variants):

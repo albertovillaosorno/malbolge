@@ -51,7 +51,7 @@ GUEST_INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 PREDICATE = "(next & 2U) != 0U"
 
 
-def oracle(reverse: bool = False) -> bytes:
+def oracle(*, reverse: bool = False) -> bytes:
     a, b = 1, 1
     output = bytearray()
     for _ in range(12):
@@ -129,7 +129,7 @@ class NestedSkippedArithmeticPipelineTests(unittest.TestCase):
                             timeout=30,
                         )
                         self.assertEqual(run.returncode, 0, run.stderr)
-                        self.assertEqual(run.stdout, oracle(reverse))
+                        self.assertEqual(run.stdout, oracle(reverse=reverse))
                         self.assertEqual(
                             run.stderr,
                             (
@@ -199,7 +199,7 @@ class NestedSkippedArithmeticPipelineTests(unittest.TestCase):
         operations = [
             n
             for n in nodes
-            if n.get("operation") in ("/", "%", "+", "-")
+            if n.get("operation") in {"/", "%", "+", "-"}
             and n["id"] > conditional["id"]
         ]
         self.assertGreaterEqual(len(operations), 6)
