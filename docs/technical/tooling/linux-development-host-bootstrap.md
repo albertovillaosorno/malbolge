@@ -463,6 +463,36 @@ Run the focused regressions without network access using
 -q tests/test_uv_bootstrap_path_admission.py`; the combined Python/bootstrap
 suites additionally exercise initialization and interpreter provisioning.
 
+Bootstrap orchestration is decomposed into narrow stages for physical directory
+admission, authority decoding, file-copy receipts, marker publication, Rust
+alias creation, adapter publication, and post-close reattestation. Private
+publication records retain the owned inode and original parent identity across
+cleanup, so a failed operation cannot treat an unowned replacement as its
+original output. The alias policy groups absence requirements with the
+expected bin identity; the existing replacement-race fixture still exercises
+the import-to-alias boundary. The production bootstrap module passes pinned
+Ruff and strict BasedPyright independently of the repository-wide gate.
+
+LLVM development provisioning separates archive inventory, file receipts,
+physical parent admission, atomic publication, and ownership-checked cleanup.
+The development module passes strict BasedPyright, and the focused bootstrap
+regressions cover the refactored stages. Two Ruff recommendations remain
+explicitly unresolved: native `os.listdir` independently checks `Path.walk`,
+and lexical `os.path.abspath` normalizes the checkout without following links
+before physical admission. Replacing either merely to satisfy lint would
+change the validation contract; neither finding is suppressed.
+
+CUDA provisioning now separates manifest and archive receipts, host-specific
+physical overlay validation, staged writes, destination admission and
+marker publication/revocation. The focused synthetic regressions pass
+(421), including a non-native marker status that must never be treated as
+absence. Strict BasedPyright reports no production CUDA findings. Scoped
+Ruff falls from 88 to six in the module and from 25 to four in its test
+module. Independent native directory enumeration and raw symlink text,
+and positional host callback signatures, retain their existing contracts;
+these remaining lint conflicts are not suppressed. No live GPU or toolkit
+installation is implied by these tests.
+
 Repository closure uses the repository-owned Jig runner for `validate` on
 Linux. The `scalability.repository-graph` rule still reports `not-evaluated`
 until Jig's graph schema and migration contract become authoritative. This
