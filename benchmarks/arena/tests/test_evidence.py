@@ -2989,7 +2989,7 @@ def test_evidence_stream_refuses_foreign_descriptor_before_fstat(
     touched: list[str] = []
 
     class ForgedStream:
-        def __enter__(self) -> ForgedStream:
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(self, *_args: object) -> None:

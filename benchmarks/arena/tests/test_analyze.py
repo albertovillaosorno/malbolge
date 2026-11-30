@@ -2333,7 +2333,7 @@ def test_direct_input_reader_types_unanticipated_dependency_fault(
 class _ForeignSuccessInterval(dict[str, object]):
     """A forged confidence bound must not execute mapping iteration hooks."""
 
-    def __iter__(self):  # type: ignore[override]
+    def __iter__(self) -> Never:  # type: ignore[override]
         raise AssertionError("foreign confidence mapping iterator executed")
 
 
@@ -2576,7 +2576,7 @@ def test_success_interval_receipts_are_copied_before_annotation(
 class _ForeignMedianReceipt(dict[str, object]):
     """A statistics return cannot inject customized mapping traversal."""
 
-    def __iter__(self):  # type: ignore[override]
+    def __iter__(self) -> Never:  # type: ignore[override]
         raise AssertionError("foreign median result iteration executed")
 
 
@@ -2772,7 +2772,7 @@ def test_median_inference_requires_null_beyond_supported_sample_sizes(
 class _ForeignPairedReceipt(dict[str, object]):
     """A source-reported sign test cannot run custom mapping iteration."""
 
-    def __iter__(self):  # type: ignore[override]
+    def __iter__(self) -> Never:  # type: ignore[override]
         raise AssertionError("foreign paired receipt iterator executed")
 
 

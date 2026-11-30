@@ -35,6 +35,7 @@
 from __future__ import annotations
 
 import json
+from typing import Never
 from typing import TYPE_CHECKING
 from typing import cast
 
@@ -318,7 +319,7 @@ def test_both_clis_return_nonzero_when_report_publisher_fails(
 class _HostileList(list[object]):
     """A JSON list subclass can replace serialization iteration with code."""
 
-    def __iter__(self):  # type: ignore[override]
+    def __iter__(self) -> Never:  # type: ignore[override]
         message = "caller-owned list iterator ran"
         raise AssertionError(message)
 
@@ -326,7 +327,7 @@ class _HostileList(list[object]):
 class _HostileDict(dict[str, object]):
     """A JSON mapping subclass can replace serialization item iteration."""
 
-    def items(self):  # type: ignore[override]
+    def items(self) -> Never:  # type: ignore[override]
         message = "caller-owned mapping items ran"
         raise AssertionError(message)
 
@@ -768,10 +769,14 @@ def test_joint_json_factory_substitution_cannot_forge_report(
     output = _FakeStream("healthy")
     wrong = '{"status": "forged"}'
 
-    def substituted_c_factory(*_args: object, **_kwargs: object):
+    def substituted_c_factory(
+        *_args: object, **_kwargs: object
+    ) -> Callable[[object, int], list[str]]:
         return lambda _report, _indent: [wrong]
 
-    def substituted_python_factory(*_args: object, **_kwargs: object):
+    def substituted_python_factory(
+        *_args: object, **_kwargs: object
+    ) -> Callable[[object, int], Iterator[str]]:
         return lambda _report, _indent: iter([wrong])
 
     monkeypatch.setattr(

@@ -42,6 +42,7 @@ import sys
 from time import monotonic
 from time import sleep
 from typing import Any
+from typing import Self
 from typing import TYPE_CHECKING
 from typing import cast
 from typing import override
@@ -55,6 +56,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Iterator
     from pathlib import Path
+    from selectors import SelectorKey
     from typing import IO
 
 POSIX_PLATFORM = "posix"
@@ -1037,7 +1039,9 @@ def test_output_selector_rejects_forged_readiness_receipts(
         selector = original_selector()
         real_select = selector.select
 
-        def forged_select(timeout: float | None = None):
+        def forged_select(
+            timeout: float | None = None,
+        ) -> list[tuple[SelectorKey, int]]:
             nonlocal injected
             ready = real_select(timeout)
             if injected or not ready:
@@ -1321,7 +1325,7 @@ def test_output_selector_registers_only_prevalidated_native_fd_snapshots(
         stderr = OutputProbe(42)
 
     class SelectorProbe:
-        def __enter__(self) -> SelectorProbe:
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(self, *_args: object) -> None:
@@ -1329,7 +1333,7 @@ def test_output_selector_registers_only_prevalidated_native_fd_snapshots(
 
         def register(
             self, fileobj: object, events: int, data: int
-        ) -> target_process.selectors.SelectorKey:
+        ) -> SelectorKey:
             registered.append(fileobj)
             if type(fileobj) is not int or fileobj in (0, 1, 2):
                 raise AssertionError(
@@ -1413,7 +1417,9 @@ def test_output_selector_rejects_forged_registration_receipts(
         real_register = selector.register
         injected = False
 
-        def forged_register(fileobj: Any, events: int, data: object = None):
+        def forged_register(
+            fileobj: Any, events: int, data: object = None
+        ) -> SelectorKey | None:
             nonlocal injected
             key = real_register(fileobj, events, data)
             if injected:
@@ -4368,7 +4374,7 @@ def test_output_capture_rejects_suppressed_selector_body_failure(
         args = (sys.executable,)
 
     class SuppressingSelector:
-        def __enter__(self) -> SuppressingSelector:
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(self, *_args: object) -> bool:

@@ -2755,7 +2755,7 @@ def test_target_audit_git_environment_iteration_faults_stay_typed(
     fault = failure_type("injected Git environment iteration failure")
 
     class BrokenEnvironment(dict[str, str]):
-        def items(self):  # type: ignore[override]
+        def items(self) -> Never:  # type: ignore[override]
             raise fault
 
     monkeypatch.setattr(audit.os, "environ", BrokenEnvironment())
