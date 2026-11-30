@@ -6,7 +6,7 @@ priority: "p2"
 area: "research"
 task: "TODO - Explore self-restoring Malbolge runtime architectures"
 contract: "docs/research/studies/self-restoring-runtime-architecture-exploration.md"
-depends_on: []
+depends_on:
 adr_paths:
   - "docs/research/adr/research-evidence-and-algorithm-mirror.md"
   - "docs/technical/adr/verification-trust-boundary.md"
