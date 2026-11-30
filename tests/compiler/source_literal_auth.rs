@@ -706,7 +706,14 @@ fn closed_source_prefix_admits_only_trusted_header_lines() {
         "\u{feff}#include <stdio.h>\r\n",
         "/* license */\n # include /* note */ <stdio.h> // line\n",
         "/* same line */ #include <stdio.h>\n",
+        "/* documentation\n continues */ #include <stdio.h>\n",
+        "#include <stdlib.h>\r\n/* a\r\n */ /* b */ #include <stdio.h>\r\n",
+        ";\n/* documentation\n continues */ #include <stdio.h>\n",
         "#include <stdio.h> // path C:\\src\n",
+        "# /* before\n keyword */ include <stdio.h>\n",
+        "#include /* before\n header */ <stdio.h>\n",
+        "#include <stdio.h> /* after\n header */\n",
+        "# /* a\r\n */ include /* b\r\n */ <stdio.h> /* c\r\n */ // d\r\n",
         "#include <string.h>\n#include <stdlib.h>\n#include <math.h>\n",
         "// #define inactive comment\n;\n",
         "// command \\\n// argument\n#include <stdio.h>\n",
@@ -725,9 +732,21 @@ fn closed_source_prefix_admits_only_trusted_header_lines() {
         "#include <stdint.h>\n",
         "#include_next <stdio.h>\n",
         "#include <stdio.h> invalid\n",
+        "#\ninclude <stdio.h>\n",
+        "#include\n<stdio.h>\n",
+        "#include <stdio.h> /* after\n */ #include <stdlib.h>\n",
+        "#include <stdio.h> /* after\n */ invalid\n",
+        "# /* before\n */ define UNUSED 1\n",
+        "#include /* before\n */ <stdint.h>\n",
+        "#include <stdio.h> /* after\n */",
+        "#include /* splice\\\n */ <stdio.h>\n",
         "#include <stdio.h>\\\n",
         "#include <stdio.h> // splice\\\n",
         "; #include <stdio.h>\n",
+        "; /* documentation\n continues */ #include <stdio.h>\n",
+        "/* documentation\n */ ; /* second\n */ #include <stdio.h>\n",
+        "/* splice\\\n */ #include <stdio.h>\n",
+        "/* documentation\n */ #define UNUSED 1\n",
         "int putchar(int value) { return value; }\n",
         "%:include <stdio.h>\n",
         "#include <stdio.h>",
@@ -748,6 +767,8 @@ fn source_translation_unit_refuses_unrepresented_trailing_tokens()
     for tail in [
         "",
         "\n// terminal comment",
+        "\n// terminal path C:\\",
+        "\n// terminal path C:\\ ",
         "\n// path C:\\src",
         "\r\n/* complete */\n;",
     ] {
@@ -999,6 +1020,52 @@ fn cast_proof_covers_explicit_type_and_operand() -> Result<(), String> {
         source_cast_matches(source, &cast, &[&operand]),
         "genuine implicit conversion refused",
     )
+}
+
+#[test]
+fn scalar_long_spelling_preserves_width_and_signedness() -> Result<(), String> {
+    use super::{source_cast_matches, source_scalar_type_matches};
+    for (spelling, ty, expected) in [
+        ("long", "i32", true),
+        ("long signed int", "i32", true),
+        ("int long signed", "i32", true),
+        ("unsigned long", "u32", true),
+        ("long /* note */ unsigned int", "u32", true),
+        ("int long unsigned", "u32", true),
+        ("long", "u32", false),
+        ("unsigned long", "i32", false),
+        ("unsigned long long", "u32", false),
+        ("long long", "i32", false),
+        ("volatile unsigned long", "u32", false),
+        ("longlong", "i32", false),
+        ("unsignedlong", "u32", false),
+        ("unsigned unsigned long", "u32", false),
+    ] {
+        let extent =
+            u32::try_from(spelling.len()).map_err(|error| error.to_string())?;
+        if source_scalar_type_matches(spelling.as_bytes(), 0, extent, ty)
+            .is_some()
+            != expected
+        {
+            return Err(format!("declaration: {spelling:?}, {ty}"));
+        }
+        let source = format!("({spelling})a");
+        let end =
+            u32::try_from(source.len()).map_err(|error| error.to_string())?;
+        let operand = lexical_node(
+            "declaration-reference-expression",
+            end.checked_sub(1).ok_or("operand offset")?,
+            end,
+        )?;
+        let mut cast = lexical_node("cast-expression", 0, end)?;
+        cast.type_name = Some(ty.to_owned());
+        if source_cast_matches(source.as_bytes(), &cast, &[&operand])
+            != expected
+        {
+            return Err(format!("cast: {spelling:?}, {ty}"));
+        }
+    }
+    Ok(())
 }
 
 #[test]

@@ -45,6 +45,11 @@ struct PhysicalCoordinates {
     previous_cr: bool,
 }
 
+struct TriviaScan<'source> {
+    directive_start: bool,
+    remaining: &'source [u8],
+}
+
 struct SourceIntegerToken {
     type_name: &'static str,
     value: u64,
@@ -398,14 +403,48 @@ fn source_scalar_type_matches(
     end: u32,
     ty: &str,
 ) -> Option<()> {
-    let spellings: &[&str] = match ty {
-        "u32" => &["unsigned", "unsigned int", "int unsigned"],
-        "i32" => &["int", "signed", "signed int", "int signed"],
-        _ => return None,
-    };
-    spellings
+    source_scalar_spellings(ty)
         .iter()
         .find_map(|spelling| source_gap_matches(source, begin, end, spelling))
+}
+
+// The pinned wasm32 C ABI assigns both int and long a 32-bit width.
+// Permit their complete legal specifier sequences, but never conflate
+// long long, qualifiers, aliases, or opposite signedness with this width.
+fn source_scalar_spellings(ty: &str) -> &'static [&'static str] {
+    match ty {
+        "u32" => &[
+            "unsigned",
+            "unsigned int",
+            "int unsigned",
+            "unsigned long",
+            "long unsigned",
+            "unsigned long int",
+            "unsigned int long",
+            "long unsigned int",
+            "long int unsigned",
+            "int unsigned long",
+            "int long unsigned",
+        ],
+        "i32" => &[
+            "int",
+            "signed",
+            "signed int",
+            "int signed",
+            "long",
+            "long int",
+            "int long",
+            "signed long",
+            "long signed",
+            "signed long int",
+            "signed int long",
+            "long signed int",
+            "long int signed",
+            "int signed long",
+            "int long signed",
+        ],
+        _ => &[],
+    }
 }
 
 // Direct compound children must account for every nontrivial source token
@@ -415,29 +454,49 @@ fn skip_source_trivia(source: &[u8], semicolons: bool) -> Option<&[u8]> {
     skip_trivia(source, (semicolons, false))
 }
 
-fn skip_trivia(
+fn skip_trivia(source: &[u8], options: (bool, bool)) -> Option<&[u8]> {
+    scan_trivia(source, options).map(|scan| scan.remaining)
+}
+
+// Directives may follow comments at the start of a preprocessing line.
+// A block comment becomes whitespace, even across physical newlines: it
+// neither makes a preceding semicolon disappear nor starts a new directive
+// line. Only an unspliced newline outside a comment resets that state.
+fn scan_trivia(
     mut source: &[u8],
     (semicolons, line_comment_eof): (bool, bool),
-) -> Option<&[u8]> {
+) -> Option<TriviaScan<'_>> {
+    let mut directive_start = true;
     while let Some((&first, rest)) = source.split_first() {
-        if matches!(first, b' ' | b'\t' | b'\n' | b'\r' | 0x0b | 0x0c)
-            || (semicolons && first == b';')
-        {
-            source = rest;
-        } else if let Some(comment) = source.strip_prefix(b"//") {
-            source = skip_line_comment(comment, line_comment_eof)?;
-        } else if let Some(comment) = source.strip_prefix(b"/*") {
-            let end = comment.windows(2).position(|window| window == b"*/")?;
-            let (text, delimiter) = comment.split_at_checked(end)?;
-            if block_comment_has_splice(text) {
-                return None;
-            }
-            source = delimiter.strip_prefix(b"*/")?;
-        } else {
-            break;
+        match first {
+            b'\n' | b'\r' => directive_start = true,
+            b' ' | b'\t' | 0x0b | 0x0c => (),
+            b';' if semicolons => directive_start = false,
+            b'/' if source.starts_with(b"//") || source.starts_with(b"/*") => {
+                source = skip_comment(source, line_comment_eof)?;
+                continue;
+            },
+            _ => break,
         }
+        source = rest;
     }
-    Some(source)
+    Some(TriviaScan {
+        directive_start,
+        remaining: source,
+    })
+}
+
+fn skip_comment(source: &[u8], line_comment_eof: bool) -> Option<&[u8]> {
+    if let Some(comment) = source.strip_prefix(b"//") {
+        return skip_line_comment(comment, line_comment_eof);
+    }
+    let comment = source.strip_prefix(b"/*")?;
+    let end = comment.windows(2).position(|window| window == b"*/")?;
+    let (text, delimiter) = comment.split_at_checked(end)?;
+    if block_comment_has_splice(text) {
+        return None;
+    }
+    delimiter.strip_prefix(b"*/")
 }
 
 // Clang also treats a backslash followed by horizontal whitespace and a
@@ -462,10 +521,13 @@ fn block_comment_has_splice(text: &[u8]) -> bool {
 // as used by the versioned corpus's multiline documentation commands.
 fn skip_line_comment(mut comment: &[u8], allow_eof: bool) -> Option<&[u8]> {
     loop {
-        let line_end = comment
+        let Some(end) = comment
             .iter()
-            .position(|&byte| matches!(byte, b'\n' | b'\r'));
-        let end = line_end.or_else(|| allow_eof.then_some(comment.len()))?;
+            .position(|&byte| matches!(byte, b'\n' | b'\r'))
+        else {
+            // At physical EOF, there is no following line to splice.
+            return allow_eof.then_some(b"".as_slice());
+        };
         let (text, next) = comment.split_at_checked(end)?;
         if !possible_splice_suffix(text) {
             return Some(next);
@@ -493,13 +555,28 @@ fn source_compound_trivia(source: &[u8]) -> bool {
     skip_source_trivia(source, true).is_some_and(<[u8]>::is_empty)
 }
 
+// Block comments are whitespace within a directive, even across physical
+// lines. Other newlines terminate the directive; do not skip past them.
+fn skip_directive_spacing(mut source: &[u8]) -> Option<&[u8]> {
+    while let Some((&first, rest)) = source.split_first() {
+        match first {
+            b' ' | b'\t' | 0x0b | 0x0c => source = rest,
+            b'/' if source.starts_with(b"/*") => {
+                source = skip_comment(source, false)?;
+            },
+            _ => break,
+        }
+    }
+    Some(source)
+}
+
 // Only the repository's contracted guest headers can occupy a source gap.
 // Do not trust macros, conditional compilation, quoted/local headers or
 // unrepresented declarations to have no effect on a normalized function.
-fn trusted_include_line(line: &[u8]) -> Option<()> {
-    let after_hash = skip_source_trivia(line.strip_prefix(b"#")?, false)?;
+fn trusted_include(source: &[u8]) -> Option<&[u8]> {
+    let after_hash = skip_directive_spacing(source.strip_prefix(b"#")?)?;
     let after_include = after_hash.strip_prefix(b"include")?;
-    let header = skip_source_trivia(after_include, false)?;
+    let header = skip_directive_spacing(after_include)?;
     let rest = [
         b"<stdio.h>".as_slice(),
         b"<stdlib.h>",
@@ -508,33 +585,33 @@ fn trusted_include_line(line: &[u8]) -> Option<()> {
     ]
     .into_iter()
     .find_map(|trusted| header.strip_prefix(trusted))?;
-    skip_trivia(rest, (false, true))?.is_empty().then_some(())
+    finish_include(skip_directive_spacing(rest)?)
 }
 
-fn at_directive_line_start(source: &[u8], offset: usize) -> Option<()> {
-    let prefix = source.get(..offset)?;
-    let physical = prefix.strip_prefix(UTF8_BOM).unwrap_or(prefix);
-    let line = physical
-        .rsplit(|byte| matches!(byte, b'\r' | b'\n'))
-        .next()?;
-    skip_source_trivia(line, false)?.is_empty().then_some(())
+fn finish_include(rest: &[u8]) -> Option<&[u8]> {
+    if let Some(comment) = rest.strip_prefix(b"//") {
+        let line_end = comment
+            .iter()
+            .position(|byte| matches!(byte, b'\r' | b'\n'))?;
+        let (text, next) = comment.split_at_checked(line_end)?;
+        return (!possible_splice_suffix(text)).then_some(next);
+    }
+    matches!(rest.first(), Some(b'\r' | b'\n')).then_some(rest)
 }
 
 fn source_prefix_matches(source: &[u8], end: usize) -> Option<()> {
     let prefix = source.get(..end)?;
     let mut remaining = prefix.strip_prefix(UTF8_BOM).unwrap_or(prefix);
     loop {
-        remaining = skip_source_trivia(remaining, true)?;
+        let scan = scan_trivia(remaining, (true, false))?;
+        remaining = scan.remaining;
         if remaining.is_empty() {
             return Some(());
         }
-        at_directive_line_start(source, end.checked_sub(remaining.len())?)?;
-        let line_end = remaining
-            .iter()
-            .position(|byte| matches!(byte, b'\r' | b'\n'))?;
-        let (line, next) = remaining.split_at_checked(line_end)?;
-        trusted_include_line(line)?;
-        remaining = next;
+        if !scan.directive_start {
+            return None;
+        }
+        remaining = trusted_include(remaining)?;
     }
 }
 
@@ -865,9 +942,20 @@ fn source_delimited_node_matches(
     };
     match node.kind.as_str() {
         "if-statement" => {
-            matches(&["if (", ")", ""])
-                || matches(&["if (", ")", "else", ""])
-                || matches(&["if (", ")", "; else", ""])
+            if let [_, then_arm, _] = children
+                && matches!(
+                    then_arm.kind.as_str(),
+                    "break-statement" | "continue-statement"
+                )
+            {
+                // Direct loop exits exclude their semicolon from the
+                // Clang span. Do not authenticate a missing terminator.
+                matches(&["if (", ")", "; else", ""])
+            } else {
+                matches(&["if (", ")", ""])
+                    || matches(&["if (", ")", "else", ""])
+                    || matches(&["if (", ")", "; else", ""])
+            }
         },
         "while-statement" => matches(&["while (", ")", ""]),
         "do-statement" => {
@@ -897,11 +985,14 @@ fn source_cast_matches(source: &[u8], node: &Node, children: &[&Node]) -> bool {
         return true;
     }
     let spellings: &[&str] = match node.type_name.as_deref() {
-        Some("i32") => {
-            &["( int )", "( signed )", "( signed int )", "( int signed )"]
-        },
-        Some("u32") => {
-            &["( unsigned )", "( unsigned int )", "( int unsigned )"]
+        Some(ty @ ("i32" | "u32")) => {
+            return source_scalar_spellings(ty).iter().any(|spelling| {
+                let tokens = format!("( {spelling} )");
+                source_structure_matches(source, &node.span, children, &[
+                    &tokens, "",
+                ])
+                .is_some()
+            });
         },
         Some("u8") => &["( unsigned char )", "( char unsigned )"],
         Some("void") => &["( void )"],
