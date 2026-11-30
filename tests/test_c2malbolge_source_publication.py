@@ -54,7 +54,8 @@ FRONTEND = textwrap.dedent("""\
 
     path = Path(sys.argv[-1])
     source = path.read_bytes()
-    if os.environ.get('COMPILER_TEST_MODE') == 'frontend-replace-source-same-content':
+    mode = os.environ.get('COMPILER_TEST_MODE')
+    if mode == 'frontend-replace-source-same-content':
         replacement = path.with_name('frontend-replacement.c')
         replacement.write_bytes(source)
         os.replace(replacement, path)
@@ -87,7 +88,8 @@ ADAPTER = textwrap.dedent("""\
         original = source.read_bytes()
         source.write_bytes(original)
         current = source.stat()
-        os.utime(source, ns=(current.st_atime_ns, current.st_mtime_ns + 2_000_000_000))
+        modified = current.st_mtime_ns + 2_000_000_000
+        os.utime(source, ns=(current.st_atime_ns, modified))
     if mode == 'occupy-target':
         target.write_bytes(b'concurrent-target')
     if mode == 'symlink-stage':
@@ -151,11 +153,15 @@ class SourceBoundPublicationTests(unittest.TestCase):
                         failed_kind = sys.argv[1]
 
                         def failed_sync(descriptor):
-                            is_directory = stat.S_ISDIR(os.fstat(descriptor).st_mode)
+                            mode = os.fstat(descriptor).st_mode
+                            is_directory = stat.S_ISDIR(mode)
                             if failed_kind == "mutate-source":
                                 if not is_directory:
-                                    with open(os.environ["COMPILER_TEST_SOURCE"], "wb") as source:
-                                        source.write(b"source mutated during stage sync")
+                                    path = os.environ["COMPILER_TEST_SOURCE"]
+                                    with open(path, "wb") as source:
+                                        source.write(
+                                            b"source mutated during stage sync"
+                                        )
                             elif is_directory == (failed_kind == "directory"):
                                 raise OSError("injected sync failure")
                             real_fsync(descriptor)

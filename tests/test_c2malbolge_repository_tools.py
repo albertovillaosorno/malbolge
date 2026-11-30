@@ -51,6 +51,8 @@ RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 RUST = ROOT / ".cache/rust/target/debug"
 RUST_SUFFIX = ".exe" if os.name == "nt" else ""
 SOURCE = b"void noop(void) { return; }\n"
+STDIO_HEADER = "#include <stdio.h>\n"
+STDIO_BYTES = STDIO_HEADER.encode("ascii")
 
 
 @final
@@ -174,7 +176,8 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             source = Path(temporary) / "two-zeros.c"
             target = Path(temporary) / "two-zeros.malbolge"
             _ = source.write_bytes(
-                b"#include <stdio.h>\nvoid emit(void) { putchar(0); putchar(0); return; }\n"
+                STDIO_BYTES
+                + b"void emit(void) { putchar(0); putchar(0); return; }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -206,7 +209,8 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                         f"putchar({byte});" for _ in range(outputs)
                     )
                     _ = source.write_text(
-                        f"#include <stdio.h>\nvoid emit(void) {{ {statements} return; }}\n",
+                        STDIO_HEADER
+                        + f"void emit(void) {{ {statements} return; }}\n",
                         encoding="ascii",
                     )
                     compiled = subprocess.run(
@@ -239,8 +243,8 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             # Clang generates five AST nodes for each wrapped argument.
             # An omitted return is an implicit void return, not a lost effect.
             _ = source.write_bytes(
-                b"#include <stdio.h>\n"
-                b"void emit(void) { putchar((65)); putchar(65u); }\n"
+                STDIO_BYTES
+                + b"void emit(void) { putchar((65)); putchar(65u); }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -292,10 +296,10 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             source, target = root / "inert.c", root / "inert.malbolge"
             # Both statements are source-proven inert; their AST nodes must
             # not be misread as independent guest output or discarded calls.
-            _ = source.write_bytes(
-                b"#include <stdio.h>\n"
+            body = (
                 b"void emit(void) { putchar(65); ; putchar(65); 0; return; }\n"
             )
+            _ = source.write_bytes(STDIO_BYTES + body)
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
                 capture_output=True,
@@ -323,9 +327,9 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             )
             # Clang nests the calls under distinct CompoundStmt parents;
             # adjacent }{ and }return; tokens must preserve source order.
+            first_scope = b"void emit(void) { { putchar(65); }"
             _ = source.write_bytes(
-                b"#include <stdio.h>\n"
-                b"void emit(void) { { putchar(65); }{ ; putchar(65); }return; }\n"
+                STDIO_BYTES + first_scope + b"{ ; putchar(65); }return; }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -356,8 +360,8 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             )
             # Flattening this block would incorrectly emit an unreachable A.
             _ = source.write_bytes(
-                b"#include <stdio.h>\n"
-                b"void emit(void) { putchar(65); { return; } putchar(65); }\n"
+                STDIO_BYTES
+                + b"void emit(void) { putchar(65); { return; } putchar(65); }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -377,8 +381,8 @@ class RepositoryToolCompilerTests(unittest.TestCase):
             root = Path(temporary)
             source, target = root / "effect.c", root / "effect.malbolge"
             _ = source.write_bytes(
-                b"#include <stdio.h>\n"
-                b"void emit(void) { putchar(65); 1; putchar(65); return; }\n"
+                STDIO_BYTES
+                + b"void emit(void) { putchar(65); 1; putchar(65); return; }\n"
             )
             compiled = subprocess.run(
                 self._command(source, target, "--capsule"),
@@ -423,8 +427,8 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                     source = root / f"literal-{byte}.c"
                     target = root / f"literal-{byte}.malbolge"
                     _ = source.write_text(
-                        "#include <stdio.h>\n"
-                        f"void emit(void) {{ putchar({byte}); return; }}\n",
+                        STDIO_HEADER
+                        + f"void emit(void) {{ putchar({byte}); return; }}\n",
                         encoding="ascii",
                     )
                     compiled = subprocess.run(
@@ -456,11 +460,10 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                 with self.subTest(literal=literal):
                     source = root / f"radix-{index}.c"
                     target = root / f"radix-{index}.malbolge"
-                    _ = source.write_text(
-                        "#include <stdio.h>\n"
-                        f"void emit(void) {{ putchar({literal}); return; }}\n",
-                        encoding="ascii",
+                    body = (
+                        f"void emit(void) {{ putchar({literal}); return; }}\n"
                     )
+                    _ = source.write_text(STDIO_HEADER + body, encoding="ascii")
                     compiled = subprocess.run(
                         self._command(source, target, "--capsule"),
                         capture_output=True,
@@ -492,11 +495,10 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                 with self.subTest(literal=literal):
                     source = root / f"escape-{index}.c"
                     target = root / f"escape-{index}.malbolge"
-                    _ = source.write_text(
-                        "#include <stdio.h>\n"
-                        f"void emit(void) {{ putchar({literal}); return; }}\n",
-                        encoding="ascii",
+                    body = (
+                        f"void emit(void) {{ putchar({literal}); return; }}\n"
                     )
+                    _ = source.write_text(STDIO_HEADER + body, encoding="ascii")
                     compiled = subprocess.run(
                         self._command(source, target, "--capsule"),
                         capture_output=True,
@@ -534,7 +536,8 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                         f"putchar({argument});" for _ in range(outputs)
                     )
                     _ = source.write_text(
-                        f"#include <stdio.h>\nvoid emit(void) {{ {statements} return; }}\n",
+                        STDIO_HEADER
+                        + f"void emit(void) {{ {statements} return; }}\n",
                         encoding="ascii",
                     )
                     compiled = subprocess.run(
@@ -572,7 +575,8 @@ class RepositoryToolCompilerTests(unittest.TestCase):
                     source = root / f"rejected-{index}.c"
                     target = root / f"rejected-{index}.malbolge"
                     _ = source.write_text(
-                        f"#include <stdio.h>\nvoid emit(void) {{ {statements} return; }}\n",
+                        STDIO_HEADER
+                        + f"void emit(void) {{ {statements} return; }}\n",
                         encoding="ascii",
                     )
                     compiled = subprocess.run(

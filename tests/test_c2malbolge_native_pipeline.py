@@ -25,9 +25,9 @@
 # - Description:
 #   - The controlled-JSON pipeline tests do not prove actual C parsing.
 # - Usage:
-#   - MALBOLGE_NATIVE_FRONTEND_BIN=/path/to/malbolge-c-frontend \
-#     MALBOLGE_CLANG_RESOURCE_DIR=/path/to/clang/22 \
-#     python3.14 -B -m unittest tests.test_c2malbolge_native_pipeline -v
+#   - Set MALBOLGE_NATIVE_FRONTEND_BIN to the native frontend path and
+#     MALBOLGE_CLANG_RESOURCE_DIR to the pinned Clang 22 resource directory.
+#   - Run the module with pinned Python's unittest command.
 # - Defaults:
 #   - Use repository-pinned binaries; skip when unprovisioned unless overridden.
 
@@ -95,12 +95,10 @@ class CToMalbolgeNativePipelineTests(unittest.TestCase):
         ):
             if "MALBOLGE_NATIVE_FRONTEND_BIN" in os.environ:
                 self.fail(
-                    "explicit native C test configuration has missing "
-                    "executables or Clang resources"
+                    "missing configured native C executables or Clang resources"
                 )
             self.skipTest(
-                "pinned native Clang frontend, resources, and Rust guest "
-                "binaries required"
+                "pinned Clang frontend, resources and Rust binaries required"
             )
         return frontend, resource, adapter, layout, vm
 

@@ -103,7 +103,8 @@ STUB = textwrap.dedent("""\
             sys.stdout.buffer.write(b'x' * 1_048_577)
             sys.exit(0)
         if mode == 'EXCESSIVE_NESTING':
-            sys.stdout.write('{"source":' + '[' * 100000 + '0' + ']' * 100000 + '}')
+            nested = '[' * 100000 + '0' + ']' * 100000
+            sys.stdout.write('{"source":' + nested + '}')
             sys.exit(0)
         source = Path(sys.argv[-1])
         payload = {
@@ -127,9 +128,11 @@ STUB = textwrap.dedent("""\
             time.sleep(10)
         if mode == 'SLOW_BOTH_STAGES':
             time.sleep(0.65)
-        assert sys.argv[1:3] == ['--layout-backend', os.environ['COMPILER_STUB_LAYOUT']]
+        layout = os.environ['COMPILER_STUB_LAYOUT']
+        assert sys.argv[1:3] == ['--layout-backend', layout]
         assert sys.argv[3] == '--output'
-        assert ('--capsule' in sys.argv) == (os.environ['COMPILER_STUB_CAPSULE'] == '1')
+        capsule = os.environ['COMPILER_STUB_CAPSULE'] == '1'
+        assert ('--capsule' in sys.argv) == capsule
         payload = json.loads(sys.stdin.buffer.read())
         assert payload['source']['id'] == 'fixtures/noop.c'
         if mode == 'ADAPTER_FAILURE':
@@ -342,9 +345,7 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         self.assert_stages(b"")
         assert self.target.read_bytes() == EXISTING_OUTPUT_BYTES
 
-    def test_repository_default_source_id_accepts_portable_basenames_and_encodes_others(
-        self,
-    ) -> None:
+    def test_default_source_id_encodes_nonportable_basenames(self) -> None:
         # A physical filename is not the logical Clang source identity. The
         # default must stay portable without changing the selected source bytes.
         module = runpy.run_path(str(DRIVER), run_name="malbolge_driver_test")
@@ -361,7 +362,8 @@ class CToMalbolgeDriverTests(unittest.TestCase):
         )
         for basename in ("source with spaces.c", "caf\u00e9.c", "a:b.c"):
             with self.subTest(basename=basename):
-                expected = f"source-{hashlib.sha256(os.fsencode(basename)).hexdigest()}.c"
+                digest = hashlib.sha256(os.fsencode(basename)).hexdigest()
+                expected = f"source-{digest}.c"
                 assert default_source_id(f"folder/{basename}") == expected
                 assert all(
                     byte in PORTABLE_SOURCE_ID_ALPHABET for byte in expected
@@ -392,7 +394,11 @@ class CToMalbolgeDriverTests(unittest.TestCase):
     )
     def test_named_pipe_source_is_rejected_without_blocking(self) -> None:
         self.source.unlink()
-        os.mkfifo(self.source)
+        mkfifo = cast(
+            "Callable[[Path], None] | None", getattr(os, "mkfifo", None)
+        )
+        assert mkfifo is not None
+        mkfifo(self.source)
         completed = self.run_pipeline()
         assert completed.returncode != 0
         assert REGULAR_FILE_DIAGNOSTIC in completed.stderr

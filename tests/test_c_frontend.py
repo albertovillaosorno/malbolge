@@ -41,6 +41,7 @@ from pathlib import Path
 import subprocess as sp
 import sys
 from typing import Final
+from typing import TYPE_CHECKING
 from typing import cast
 
 import pytest
@@ -49,6 +50,9 @@ from scripts.repository_root import repository_root
 from scripts.validate import c_frontend_build
 from scripts.validate import c_frontend_build_linux
 from scripts.validate import tidy_toolchain
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT: Final = repository_root(Path(__file__))
 FIXTURES: Final = ROOT / "tests" / "compiler" / "c-frontend"
@@ -296,7 +300,7 @@ def test_file_input_rejects_nonregular_and_oversized_sources(
     directory.mkdir()
     oversized = tmp_path / "oversized.c"
     with oversized.open("wb") as stream:
-        stream.truncate(64 * 1024 * 1024 + 1)
+        _ = stream.truncate(64 * 1024 * 1024 + 1)
     for source in (directory, oversized):
         result = _run_frontend(source, BASIC_SOURCE_ID)
         assert result.returncode == REQUEST_STATUS
@@ -313,7 +317,9 @@ def test_writerless_fifo_and_fifo_symlink_never_stall_frontend(
     """An unconnected FIFO cannot block the command before source admission."""
     pipe = tmp_path / "source.fifo"
     alias = tmp_path / "alias.c"
-    os.mkfifo(pipe)
+    mkfifo = cast("Callable[[Path], None] | None", getattr(os, "mkfifo", None))
+    assert mkfifo is not None
+    mkfifo(pipe)
     alias.symlink_to(pipe)
     for source in (pipe, alias):
         result = _run_frontend(source, BASIC_SOURCE_ID, timeout=3)
@@ -339,28 +345,31 @@ def test_regular_file_symlink_retains_exact_normalized_artifact(
 def test_scoped_tags_retain_distinct_semantic_types(tmp_path: Path) -> None:
     """Separate block-scoped tags must not alias file or sibling scopes."""
     source = tmp_path / "scoped-tags.c"
-    _ = source.write_text(
-        "struct Record { int value; };\n"
-        "union Variant { int value; };\n"
-        "enum Flag { FLAG_GLOBAL };\n"
-        "int left(void) {\n"
-        "  struct Record { short value; };\n"
-        "  union Variant { short value; };\n"
-        "  enum Flag { FLAG_LEFT };\n"
-        "  struct Record left_record;\n"
-        "  union Variant left_variant;\n"
-        "  enum Flag left_flag;\n"
-        "  return 0;\n"
-        "}\n"
-        "int right(void) {\n"
-        "  struct Record { long long value; };\n"
-        "  union Variant { long long value; };\n"
-        "  enum Flag { FLAG_RIGHT };\n"
-        "  struct Record right_record;\n"
-        "  union Variant right_variant;\n"
-        "  enum Flag right_flag;\n"
-        "  return 0;\n"
+    fragments = (
+        "struct Record { int value; };\n",
+        "union Variant { int value; };\n",
+        "enum Flag { FLAG_GLOBAL };\n",
+        "int left(void) {\n",
+        "  struct Record { short value; };\n",
+        "  union Variant { short value; };\n",
+        "  enum Flag { FLAG_LEFT };\n",
+        "  struct Record left_record;\n",
+        "  union Variant left_variant;\n",
+        "  enum Flag left_flag;\n",
+        "  return 0;\n",
         "}\n",
+        "int right(void) {\n",
+        "  struct Record { long long value; };\n",
+        "  union Variant { long long value; };\n",
+        "  enum Flag { FLAG_RIGHT };\n",
+        "  struct Record right_record;\n",
+        "  union Variant right_variant;\n",
+        "  enum Flag right_flag;\n",
+        "  return 0;\n",
+        "}\n",
+    )
+    _ = source.write_text(
+        "".join(fragments),
         encoding="utf-8",
     )
     artifact = _artifact(_run_frontend(source, "fixtures/scoped-tags.c"))
@@ -393,14 +402,17 @@ def test_local_tag_forward_declaration_uses_one_canonical_anchor(
 ) -> None:
     """Forward declarations and definitions of one scoped tag stay bound."""
     source = tmp_path / "forward-local-tag.c"
-    _ = source.write_text(
-        "struct Local { int value; };\n"
-        "int use(void) {\n"
-        "  struct Local;\n"
-        "  struct Local { short value; };\n"
-        "  struct Local local;\n"
-        "  return 0;\n"
+    fragments = (
+        "struct Local { int value; };\n",
+        "int use(void) {\n",
+        "  struct Local;\n",
+        "  struct Local { short value; };\n",
+        "  struct Local local;\n",
+        "  return 0;\n",
         "}\n",
+    )
+    _ = source.write_text(
+        "".join(fragments),
         encoding="utf-8",
     )
     artifact = _artifact(_run_frontend(source, "fixtures/forward-local-tag.c"))
@@ -424,19 +436,22 @@ def test_macro_expansion_tags_keep_distinct_canonical_types(
 ) -> None:
     """Multiple tags at one macro callsite are distinct semantic C types."""
     source = tmp_path / "macro-tags.c"
-    _ = source.write_text(
-        "#define TWO struct { int first; } a; "
-        "struct { long long second; } b;\n"
-        "TWO\n"
-        "#define RECORD(name) struct { int field; } name;\n"
-        "#define DOUBLE RECORD(c) RECORD(d)\n"
-        "DOUBLE\n"
-        "#define UNIONS union { int field; } u; "
-        "union { short field; } v;\n"
-        "UNIONS\n"
-        "#define FLAGS enum { FLAG_E = 1 } e; "
-        "enum { FLAG_F = 2 } f;\n"
+    fragments = (
+        "#define TWO struct { int first; } a; ",
+        "struct { long long second; } b;\n",
+        "TWO\n",
+        "#define RECORD(name) struct { int field; } name;\n",
+        "#define DOUBLE RECORD(c) RECORD(d)\n",
+        "DOUBLE\n",
+        "#define UNIONS union { int field; } u; ",
+        "union { short field; } v;\n",
+        "UNIONS\n",
+        "#define FLAGS enum { FLAG_E = 1 } e; ",
+        "enum { FLAG_F = 2 } f;\n",
         "FLAGS\n",
+    )
+    _ = source.write_text(
+        "".join(fragments),
         encoding="utf-8",
     )
     logical_id = "fixtures/macro-tags.c"
@@ -476,10 +491,13 @@ def test_macro_local_references_match_distinct_declarations(
 ) -> None:
     """One macro callsite can declare same-name locals in separate blocks."""
     source = tmp_path / "macro-locals.c"
-    _ = source.write_text(
-        "#define TWICE { int x = 1; y += x; } "
-        "{ int x = 2; y += x; }\n"
+    fragments = (
+        "#define TWICE { int x = 1; y += x; } ",
+        "{ int x = 2; y += x; }\n",
         "int main(void) { int y = 0; TWICE return y; }\n",
+    )
+    _ = source.write_text(
+        "".join(fragments),
         encoding="utf-8",
     )
     first = _run_frontend(source, "fixtures/macro-locals.c")
@@ -517,12 +535,15 @@ def test_ordinary_local_declarations_bind_shadowed_reads(
 ) -> None:
     """Regular locals need the same scope-stable anchor as macro locals."""
     source = tmp_path / "scoped-locals.c"
-    _ = source.write_text(
-        "unsigned emit(void) {\n"
-        "  unsigned a = 1U;\n"
-        "  { unsigned a = 2U; unsigned b = a + 3U; }\n"
-        "  return a;\n"
+    fragments = (
+        "unsigned emit(void) {\n",
+        "  unsigned a = 1U;\n",
+        "  { unsigned a = 2U; unsigned b = a + 3U; }\n",
+        "  return a;\n",
         "}\n",
+    )
+    _ = source.write_text(
+        "".join(fragments),
         encoding="utf-8",
     )
     first = _run_frontend(source, "fixtures/scoped-locals.c")
@@ -557,10 +578,13 @@ def test_parameters_and_redeclarations_share_canonical_value_identities(
 ) -> None:
     """C redeclarations and parameter uses share exact semantic anchors."""
     source = tmp_path / "variable-redeclarations.c"
-    _ = source.write_text(
-        "extern unsigned shared;\n"
-        "unsigned shared = 7U;\n"
+    fragments = (
+        "extern unsigned shared;\n",
+        "unsigned shared = 7U;\n",
         "unsigned emit(unsigned input) { return shared + input; }\n",
+    )
+    _ = source.write_text(
+        "".join(fragments),
         encoding="utf-8",
     )
     artifact = _artifact(
@@ -570,7 +594,7 @@ def test_parameters_and_redeclarations_share_canonical_value_identities(
     declarations = [
         node
         for node in nodes
-        if node["kind"] in ("variable-declaration", "parameter-declaration")
+        if node["kind"] in {"variable-declaration", "parameter-declaration"}
     ]
     assert [node["name"] for node in declarations] == [
         "shared",
@@ -614,7 +638,7 @@ def test_header_anonymous_tags_retain_distinct_path_free_types(
         "FirstEnum first_enum;\n"
         "SecondEnum second_enum;\n"
     )
-    outputs = []
+    outputs: list[str] = []
     for directory_name in ("one", "two"):
         directory = tmp_path / directory_name
         directory.mkdir()
@@ -663,7 +687,7 @@ def test_header_member_references_qualify_owning_record(
         "int main(void) { return narrow.value + (int)wide.value + "
         "left_union.value + (int)right_union.value; }\n"
     )
-    outputs = []
+    outputs: list[str] = []
     for root_name in ("first", "second"):
         directory = tmp_path / root_name
         directory.mkdir()
@@ -1024,7 +1048,7 @@ def test_malformed_private_header_diagnostics_are_path_independent(
     tmp_path: Path,
 ) -> None:
     """Clang must never disclose native include roots on a parse failure."""
-    results = []
+    results: list[str] = []
     for root_name in ("first", "second"):
         directory = tmp_path / root_name
         directory.mkdir()

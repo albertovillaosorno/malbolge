@@ -49,6 +49,7 @@ from scripts.validate import c_frontend_build_linux
 from scripts.validate import tidy_toolchain
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
 
 LINUX_PLATFORM = "linux-x86_64"
@@ -207,21 +208,56 @@ def test_linux_frontend_rejects_path_swap_after_configure(
     assert list(external.iterdir()) == [sentinel]
 
 
+def prepare_receipt_build(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    cache: Path | None = None,
+) -> tuple[tidy_toolchain.ToolchainIdentity, Path]:
+    """Provide isolated native build inputs for public-entry receipt tests.
+
+    Returns:
+        The local toolchain identity and output path.
+
+    """
+    identity = tidy_toolchain.load_identity(
+        root=tmp_path, platform_id=LINUX_PLATFORM
+    )
+    build_root = cache if cache is not None else tmp_path / "build"
+    monkeypatch.setattr(c_frontend_build_linux, "BUILD_ROOT", build_root)
+
+    def validate_stub(_identity: tidy_toolchain.ToolchainIdentity) -> None:
+        return None
+
+    monkeypatch.setattr(tidy_toolchain, "validate_installation", validate_stub)
+    monkeypatch.setattr(
+        c_frontend_build_linux,
+        "linux_build_tools",
+        lambda: c_frontend_build_linux.LinuxFrontendBuildTools(
+            cmake=tmp_path / "cmake", ninja=tmp_path / "ninja"
+        ),
+    )
+    return identity, tmp_path / "output"
+
+
 @pytest.mark.parametrize(
     "receipt_kind",
     ["wrong_args", "tuple_args", "foreign_args", "foreign_token"],
 )
 def test_linux_frontend_refuses_forged_cmake_command_receipts(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     receipt_kind: str,
 ) -> None:
     """Native CMake success must attest to the exact launched argument list."""
 
     class ForeignArgs(list[str]):
+        @override
         def __eq__(self, _other: object) -> bool:
             raise AssertionError("foreign CMake argv equality hook executed")
 
     class ForeignToken(str):
+        @override
         def __eq__(self, _other: object) -> bool:
             raise AssertionError("foreign CMake token equality hook executed")
 
@@ -239,11 +275,12 @@ def test_linux_frontend_refuses_forged_cmake_command_receipts(
             stderr="",
         )
 
-    monkeypatch.setattr(c_frontend_build_linux.sp, "run", forged_run)
+    identity, output = prepare_receipt_build(tmp_path, monkeypatch)
+    monkeypatch.setattr(sp, "run", forged_run)
     with pytest.raises(
         c_frontend_build_linux.LinuxFrontendBuildError, match="process receipt"
     ):
-        c_frontend_build_linux._checked_run(["cmake", "--version"], "CMake")
+        c_frontend_build_linux.build(identity, output_root=output)
 
 
 @pytest.mark.parametrize("location", ["parent", "leaf"])
@@ -263,7 +300,15 @@ def test_linux_frontend_refuses_non_native_output_directory_status(
     leaf = parent / "build"
     leaf.mkdir(parents=True)
     target = parent if location == "parent" else leaf
-    native = getattr(type(leaf), method)
+    native = cast("Callable[[Path], bool]", getattr(type(leaf), method))
+    identity, output = prepare_receipt_build(tmp_path, monkeypatch, cache=leaf)
+    calls: list[list[str]] = []
+
+    def run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+        calls.append(args)
+        return sp.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(sp, "run", run)
 
     def forged_status(path: Path) -> object:
         return receipt if path == target else native(path)
@@ -274,31 +319,41 @@ def test_linux_frontend_refuses_non_native_output_directory_status(
             c_frontend_build_linux.LinuxFrontendBuildError,
             match="status receipt",
         ):
-            c_frontend_build_linux._require_physical_build_directory(
-                leaf, "test"
-            )
+            c_frontend_build_linux.build(identity, output_root=output)
+    assert not calls
 
 
 def test_linux_frontend_native_cmake_receipt_preserves_success_and_failure(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Exact CMake subprocess evidence retains native nonzero exit outcomes."""
+    identity, output = prepare_receipt_build(tmp_path, monkeypatch)
+    calls: list[list[str]] = []
 
     def run(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+        calls.append(args)
         return sp.CompletedProcess(args, 0, stdout="configured", stderr="")
 
-    monkeypatch.setattr(c_frontend_build_linux.sp, "run", run)
-    c_frontend_build_linux._checked_run(["cmake", "--version"], "CMake")
+    monkeypatch.setattr(sp, "run", run)
+    c_frontend_build_linux.build(identity, output_root=output)
+    assert len(calls) == 2
+    assert "-S" in calls[0]
+    assert "--build" in calls[1]
+    calls.clear()
 
     def failing(args: list[str], **_kwargs: object) -> sp.CompletedProcess[str]:
+        calls.append(args)
         return sp.CompletedProcess(args, 9, stdout="", stderr="native failure")
 
-    monkeypatch.setattr(c_frontend_build_linux.sp, "run", failing)
+    monkeypatch.setattr(sp, "run", failing)
     with pytest.raises(
         c_frontend_build_linux.LinuxFrontendBuildError,
         match="status 9: native failure",
     ):
-        c_frontend_build_linux._checked_run(["cmake", "--version"], "CMake")
+        c_frontend_build_linux.build(identity, output_root=output)
+    assert len(calls) == 1
+    assert "-S" in calls[0]
 
 
 @pytest.mark.parametrize(
@@ -371,6 +426,7 @@ def test_frontend_build_cli_rejects_foreign_error_formatting(
     """Build-error subclasses cannot execute caller-owned string hooks."""
 
     class ForeignBuildError(c_frontend_build.FrontendBuildError):
+        @override
         def __str__(self) -> str:
             raise AssertionError("foreign build formatter invoked")
 
@@ -403,11 +459,27 @@ def test_frontend_build_cli_failed_diagnostics_retain_failure(
 
 @pytest.mark.parametrize("mutation", ("executable", "append", "remove"))
 def test_linux_frontend_rejects_mutated_cmake_launch_command(
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     mutation: str,
 ) -> None:
     """Launchers cannot mutate expected argv along with CMake receipts."""
-    command = ["cmake", "--version"]
+    identity, output = prepare_receipt_build(tmp_path, monkeypatch)
+    command = c_frontend_build_linux.configure_command(
+        identity, c_frontend_build_linux.linux_build_tools(), output_root=output
+    )
+    expected = command.copy()
+
+    def configure(
+        _identity: tidy_toolchain.ToolchainIdentity,
+        _tools: c_frontend_build_linux.LinuxFrontendBuildTools,
+        *,
+        output_root: Path,
+    ) -> list[str]:
+        assert output_root == output
+        return command
+
+    monkeypatch.setattr(c_frontend_build_linux, "configure_command", configure)
 
     def mutating_run(
         args: list[str], **_kwargs: object
@@ -420,12 +492,12 @@ def test_linux_frontend_rejects_mutated_cmake_launch_command(
             _ = args.pop()
         return sp.CompletedProcess(args, 0, stdout="", stderr="")
 
-    monkeypatch.setattr(c_frontend_build_linux.sp, "run", mutating_run)
+    monkeypatch.setattr(sp, "run", mutating_run)
     with pytest.raises(
         c_frontend_build_linux.LinuxFrontendBuildError, match="process receipt"
     ):
-        c_frontend_build_linux._checked_run(command, "CMake")
-    assert command == ["cmake", "--version"]
+        c_frontend_build_linux.build(identity, output_root=output)
+    assert command == expected
 
 
 @pytest.mark.parametrize("capture", (False, True))
@@ -454,7 +526,8 @@ def test_frontend_launcher_rejects_forged_process_receipt(
         if receipt == "mutated-argv":
             args[0] = "/foreign/frontend"
         received = [*args, "--forged"] if receipt == "wrong-argv" else args
-        status = cast("int", False) if receipt == "false-exit" else 0
+        false_status = False
+        status = cast("int", false_status) if receipt == "false-exit" else 0
         stdout = "expected" if capture else None
         stderr = "" if capture else None
         if receipt == "invalid-output":
@@ -493,7 +566,7 @@ def test_frontend_launcher_accepts_native_process_receipt(
 
     monkeypatch.setattr(sp, "run", run)
     result = c_frontend_build._run(command, capture=capture)  # pyright: ignore[reportPrivateUsage]
-    assert result.args == command
+    assert cast("object", result.args) == command
     assert result.returncode == 0
     assert result.stdout == ("expected" if capture else None)
     assert result.stderr == ("" if capture else None)

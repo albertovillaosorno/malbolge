@@ -60,7 +60,8 @@ source = Path(sys.argv[-1]).read_bytes()
 implicit = source == b"void noop(void) {}\\n"
 nulls = source == b"void noop(void) {; ; return;}\\n"
 nested = source == b"void noop(void) {; { ; return; }}\\n"
-assert implicit or nulls or nested or source == b"void noop(void) { return; }\\n"
+explicit = source == b"void noop(void) { return; }\\n"
+assert implicit or nulls or nested or explicit
 source_id = sys.argv[sys.argv.index("--source-id") + 1]
 def span(begin, end):
     return {"begin": {"byte": begin, "line": 1, "column": begin + 1},
@@ -78,14 +79,16 @@ if nulls:
     nodes.extend([
         {"id":3, "parent":2, "kind":"null-statement", "span":span(17,18)},
         {"id":4, "parent":2, "kind":"null-statement", "span":span(19,20)},
-        {"id":5, "parent":2, "kind":"return-statement", "span":span(21,27+return_extra)},
+        {"id":5, "parent":2, "kind":"return-statement",
+         "span":span(21,27+return_extra)},
     ])
 elif nested:
     nodes.extend([
         {"id":3, "parent":2, "kind":"null-statement", "span":span(17,18)},
         {"id":4, "parent":2, "kind":"compound-statement", "span":span(19,32)},
         {"id":5, "parent":4, "kind":"null-statement", "span":span(21,22)},
-        {"id":6, "parent":4, "kind":"return-statement", "span":span(23,29+return_extra)},
+        {"id":6, "parent":4, "kind":"return-statement",
+         "span":span(23,29+return_extra)},
     ])
 elif not implicit:
     nodes.append({"id":3, "parent":2, "kind":"return-statement",
@@ -201,10 +204,11 @@ def run_compiler(
 
 
 @final
+@unittest.skipUnless(os.name == "posix", "POSIX required")
 class CToMalbolgeRealPipelineTests(unittest.TestCase):
     def test_bounded_normalized_void_compiles_and_runs_on_real_vm(self) -> None:
         binaries = real_binaries()
-        if binaries is None or os.name != "posix":
+        if binaries is None:
             self.skipTest(
                 "real Rust compiler/layout/VM binaries on POSIX required"
             )
@@ -248,7 +252,7 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
 
     def test_null_statements_produce_verified_capsule_on_real_vm(self) -> None:
         binaries = real_binaries()
-        if binaries is None or os.name != "posix":
+        if binaries is None:
             self.skipTest(
                 "real Rust compiler/layout/VM binaries on POSIX required"
             )
@@ -274,7 +278,7 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
         self,
     ) -> None:
         binaries = real_binaries()
-        if binaries is None or os.name != "posix":
+        if binaries is None:
             self.skipTest(
                 "real Rust compiler/layout/VM binaries on POSIX required"
             )
@@ -298,7 +302,7 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
 
     def test_return_span_cannot_include_semicolon(self) -> None:
         binaries = real_binaries()
-        if binaries is None or os.name != "posix":
+        if binaries is None:
             self.skipTest(
                 "real Rust compiler/layout/VM binaries on POSIX required"
             )
@@ -327,7 +331,7 @@ class CToMalbolgeRealPipelineTests(unittest.TestCase):
         self,
     ) -> None:
         binaries = real_binaries()
-        if binaries is None or os.name != "posix":
+        if binaries is None:
             self.skipTest(
                 "real Rust compiler/layout/VM binaries on POSIX required"
             )
