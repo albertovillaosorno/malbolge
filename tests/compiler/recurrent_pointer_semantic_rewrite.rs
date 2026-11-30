@@ -38,6 +38,8 @@ type NetWrites = BTreeMap<u32, (u32, u32)>;
 type OperandLoads = BTreeSet<(u32, u8)>;
 type RewritePolicy = ((u32, bool), bool);
 type PassCounts = (usize, (usize, usize, usize, usize));
+type TransferCounts = (usize, usize, usize);
+type ChainedCensus = (usize, Vec<PassCounts>, TransferCounts, TransferCounts);
 type ParityReplay = (CompactStream, ProfileMachine, BTreeMap<u32, u32>);
 
 #[derive(Clone, Copy)]
@@ -1131,6 +1133,94 @@ fn partial_parity_third_pass_probe() -> Result<(), String> {
         check_partial_parity_streams(&revised, &trial, &wire, left)?;
     }
     Ok(())
+}
+
+#[test]
+fn chained_materialization_zero_state() -> Result<(), String> {
+    let actual = chained_materialization(0, 133_408)?;
+    let expected = (
+        133_246,
+        vec![
+            (110_899, (17_082, 1_884, 625, 557)),
+            (110_314, (16_061, 134, 25, 29)),
+            (110_264, (15_988, 0, 0, 3)),
+        ],
+        (536, 197, 107_470),
+        (66, 50, 107_163),
+    );
+    if actual != expected {
+        return Err(format!("chained state-zero census changed: {actual:?}"));
+    }
+    Ok(())
+}
+
+#[test]
+fn chained_materialization_nonzero_state() -> Result<(), String> {
+    let actual = chained_materialization(193, 133_430)?;
+    let expected = (
+        133_268,
+        vec![
+            (110_888, (17_084, 1_885, 625, 559)),
+            (110_303, (16_062, 134, 25, 29)),
+            (110_253, (15_989, 0, 0, 3)),
+        ],
+        (537, 197, 107_470),
+        (67, 51, 107_161),
+    );
+    if actual != expected {
+        return Err(format!("chained state-193 census changed: {actual:?}"));
+    }
+    Ok(())
+}
+
+fn chained_materialization(
+    left: u8,
+    reference_steps: usize,
+) -> Result<ChainedCensus, String> {
+    let reference = local_constant_trial(
+        left,
+        chunk::initialize_uniform_parity_chunk_seeds,
+    )?;
+    let mut trial = local_constant_trial(
+        left,
+        chunk::initialize_chained_materialization_chunk_seeds,
+    )?;
+    if trial.base.candidate.words != reference.base.candidate.words {
+        return Err("chained materialization changed target plan".into());
+    }
+    let original = boot_with_geometry(&reference, (1_263, reference_steps))?;
+    let raw_steps = trial.base.candidate.boot_steps;
+    let mut incumbent = boot_with_geometry(&trial, (1_263, raw_steps))?;
+    if incumbent.registers() != original.registers()
+        || ranked_slot_inventory(&incumbent)?
+            != ranked_slot_inventory(&original)?
+    {
+        return Err("chained materialization changed raw state".into());
+    }
+    let mut passes = Vec::new();
+    let mut memory = BTreeMap::new();
+    for (later, overwrite) in [(false, true), (true, true), (true, false)] {
+        let receipt =
+            collect_elided_ops_with_witness(&trial, later, overwrite)?;
+        if receipt.boot.registers != incumbent.registers() {
+            return Err("chained rewrite changed registers".into());
+        }
+        check_rewrite_memory(&incumbent, &receipt.memory)?;
+        let steps = PREFIX_STEPS.saturating_add(receipt.boot.ops.len());
+        passes.push((steps, receipt.counts));
+        install_route(&mut trial, receipt.boot.ops, steps)?;
+        incumbent = boot_with_geometry(&trial, (1_263, steps))?;
+        check_rewrite_memory(&incumbent, &memory)?;
+        check_rewrite_memory(&incumbent, &receipt.memory)?;
+        memory.extend(receipt.memory);
+        if incumbent.registers() != original.registers() {
+            return Err("chained physical state changed".into());
+        }
+    }
+    check_partial_parity_streams(&incumbent, &trial, &checksum_wire()?, left)?;
+    let (scratch, readonly) =
+        scratch_transfer::measure_chained((trial, incumbent, memory), left)?;
+    Ok((raw_steps, passes, scratch, readonly))
 }
 
 #[test]

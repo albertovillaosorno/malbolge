@@ -310,6 +310,8 @@ type MaterializationEntry = (u32, u32, u32);
 struct ChunkWord {
     batch_roots: bool,
     batch_shared: bool,
+    #[cfg(test)]
+    chain_materialization: bool,
     cluster_limits: (u32, usize),
     fresh: ScratchFreshBuilder,
     order: Option<MaterializationOrder>,
@@ -2125,6 +2127,8 @@ fn initialize_chunk_roots(
     let mut scratch = ChunkWord {
         batch_roots: false,
         batch_shared,
+        #[cfg(test)]
+        chain_materialization: false,
         cluster_limits: (64, 3),
         fresh,
         order,
@@ -2821,6 +2825,42 @@ pub(super) fn initialize_uniform_parity_chunk_seeds(
 }
 
 #[cfg(test)]
+pub(super) fn initialize_chained_materialization_chunk_seeds(
+    emitter: &mut Emitter<'_>,
+    words: &Words,
+    anchors: &[(TargetSlot, u32)],
+    budget: SeedPairBudget,
+) -> Result<(), BuildError> {
+    initialize_adjacent_entry_with_bank::<true, true, 13>(
+        emitter,
+        words,
+        anchors,
+        (budget, local_mask_bank::prepare_local_constant_chunk_bank),
+    )
+}
+
+#[cfg(test)]
+fn configure_frontier_alignment(scratch: &mut ChunkWord, alignment: u8) {
+    scratch.patch = match alignment {
+        10 => local_mask_bank::patch_parity_scratch,
+        11 => local_mask_bank::patch_partial_parity_scratch,
+        12 | 13 => local_mask_bank::patch_uniform_parity_scratch,
+        _ => local_mask_bank::patch_frontier_scratch,
+    };
+    scratch.uniform_seed_loads = match alignment {
+        5 => UniformSeedLoads::FixedPoint,
+        6 => UniformSeedLoads::FixedPointResetShortcut,
+        7 => UniformSeedLoads::FixedPointRanked,
+        8..=13 => UniformSeedLoads::FixedPointRankedSlots,
+        _ => UniformSeedLoads::Default,
+    };
+    if alignment >= 9 {
+        scratch.cluster_limits = (16, 2);
+    }
+    scratch.chain_materialization = alignment == 13;
+}
+
+#[cfg(test)]
 fn initialize_adjacent_entry_with_bank<
     const COMBINED: bool,
     const SEED: bool,
@@ -2853,24 +2893,7 @@ fn initialize_adjacent_entry_with_bank<
                 scratch.patch =
                     local_mask_bank::patch_transformed_variable_scratch;
             },
-            4..=12 => {
-                scratch.patch = match ALIGNMENT {
-                    10 => local_mask_bank::patch_parity_scratch,
-                    11 => local_mask_bank::patch_partial_parity_scratch,
-                    12 => local_mask_bank::patch_uniform_parity_scratch,
-                    _ => local_mask_bank::patch_frontier_scratch,
-                };
-                scratch.uniform_seed_loads = match ALIGNMENT {
-                    5 => UniformSeedLoads::FixedPoint,
-                    6 => UniformSeedLoads::FixedPointResetShortcut,
-                    7 => UniformSeedLoads::FixedPointRanked,
-                    8..=12 => UniformSeedLoads::FixedPointRankedSlots,
-                    _ => UniformSeedLoads::Default,
-                };
-                if ALIGNMENT >= 9 {
-                    scratch.cluster_limits = (16, 2);
-                }
-            },
+            4..=13 => configure_frontier_alignment(scratch, ALIGNMENT),
             _ => return Err(LAYOUT),
         }
         Ok(())
@@ -3134,6 +3157,19 @@ fn materialization_entries(
         .collect()
 }
 
+fn direct_targets(
+    words: &Words,
+    seed_addresses: &ChunkSeedMap,
+) -> BTreeSet<u32> {
+    words
+        .iter()
+        .filter_map(|(&address, value)| {
+            matches!(seed_addresses.get(value), Some(ChunkSeedAccess::Direct))
+                .then_some(address)
+        })
+        .collect()
+}
+
 fn initialize_materialization(
     emitter: &mut Emitter<'_>,
     words: &Words,
@@ -3144,13 +3180,7 @@ fn initialize_materialization(
     >,
 ) -> Result<BTreeSet<u32>, BuildError> {
     let protected = words.keys().copied().collect::<BTreeSet<_>>();
-    let direct = words
-        .iter()
-        .filter_map(|(&address, value)| {
-            matches!(seed_addresses.get(value), Some(ChunkSeedAccess::Direct))
-                .then_some(address)
-        })
-        .collect::<BTreeSet<_>>();
+    let direct = direct_targets(words, seed_addresses);
     let mut normalized = if batch {
         normalize_direct_targets(
             emitter,
@@ -3166,6 +3196,18 @@ fn initialize_materialization(
     }
     let mut entries = materialization_entries(seeds, words, &direct);
     scratch.order_entries(&mut entries, emitter)?;
+    #[cfg(test)]
+    if scratch.chain_materialization {
+        let placement = ChainedPlacement {
+            anchors,
+            direct: &direct,
+            normalized: &normalized,
+            protected: &protected,
+            routing,
+        };
+        materialize_chained(emitter, scratch, &placement, entries)?;
+        return Ok(direct);
+    }
     for (address, value, inverse) in entries {
         if direct.contains(&address) {
             let reset = target_reset(
@@ -3196,6 +3238,79 @@ fn initialize_materialization(
         }
     }
     Ok(direct)
+}
+
+// Test-only alternative: every successful store leaves its final word in A.
+// Chain another exact store when that word is already a suitable inverse,
+// without changing the separate scratch word used by later synthesis.
+#[cfg(test)]
+struct ChainedPlacement<'placement> {
+    anchors: &'placement [(TargetSlot, u32)],
+    direct: &'placement BTreeSet<u32>,
+    normalized: &'placement BTreeSet<u32>,
+    protected: &'placement BTreeSet<u32>,
+    routing: &'placement SeedRouting<'placement>,
+}
+
+#[cfg(test)]
+impl ChainedPlacement<'_> {
+    fn before(&self, address: u32) -> u32 {
+        if self.normalized.contains(&address) {
+            ALL_ONES
+        } else if address.is_multiple_of(2) {
+            7_174_416
+        } else {
+            37
+        }
+    }
+
+    fn store(
+        &self,
+        emitter: &mut Emitter<'_>,
+        scratch: &ChunkWord,
+        address: u32,
+    ) -> Result<(), BuildError> {
+        if self.direct.contains(&address) {
+            let reset = target_reset(
+                address,
+                self.protected,
+                self.routing.extra,
+                emitter.tape_bounds.limit,
+            )?;
+            scratch.enter_target_directory(emitter, TARGET_RETURN)?;
+            fast_store(emitter, address, self.anchors, (reset, false))
+        } else {
+            store_seed(emitter, address, self.routing)
+        }
+    }
+}
+
+#[cfg(test)]
+fn materialize_chained(
+    emitter: &mut Emitter<'_>,
+    scratch: &mut ChunkWord,
+    placement: &ChainedPlacement<'_>,
+    mut entries: Vec<MaterializationEntry>,
+) -> Result<(), BuildError> {
+    let mut accumulator = None;
+    while !entries.is_empty() {
+        let next = accumulator.and_then(|acc| {
+            entries.iter().position(|&(address, value, _)| {
+                profile_crazy(placement.before(address), acc, 15) == value
+            })
+        });
+        let (address, value, inverse) = entries.remove(next.unwrap_or(0));
+        if next.is_none() {
+            if profile_crazy(placement.before(address), inverse, 15) != value {
+                fast_rotate(emitter, NEAR_ZERO)?;
+                placement.store(emitter, scratch, address)?;
+            }
+            scratch.synthesize(emitter, inverse)?;
+        }
+        placement.store(emitter, scratch, address)?;
+        accumulator = Some(value);
+    }
+    Ok(())
 }
 
 // Direct targets have no shared inverse seed and are initialized before

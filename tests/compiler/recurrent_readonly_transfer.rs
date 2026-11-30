@@ -388,21 +388,28 @@ fn readonly_transfer_rejects_mutation_and_incompatible_accumulator()
 }
 
 pub(super) fn verify_physical(
-    (mut trial, incumbent, memory): ScratchTrial,
+    trial: ScratchTrial,
     left: u8,
     expected: Census,
 ) -> Result<(), String> {
+    let actual = measure_physical(trial, left)?;
+    if actual != expected {
+        return Err(format!("state {left}: read-only census {actual:?}"));
+    }
+    Ok(())
+}
+
+pub(super) fn measure_physical(
+    (mut trial, incumbent, memory): ScratchTrial,
+    left: u8,
+) -> Result<Census, String> {
     let before = trial.base.candidate.boot_steps;
     let (result, observed) = rewrite(&trial)?;
     let steps = PREFIX_STEPS.saturating_add(result.ops.len());
-    if steps.saturating_add(result.savings) != before
-        || (result.changed, result.equivalent, steps) != expected
-    {
-        return Err(format!(
-            "state {left}: {} replacements, {} equivalent, {steps} steps",
-            result.changed, result.equivalent
-        ));
+    if steps.saturating_add(result.savings) != before {
+        return Err("read-only savings do not match emitted steps".into());
     }
+    let census = (result.changed, result.equivalent, steps);
     install_route(&mut trial, result.ops, steps)?;
     let revised = boot_with_geometry(&trial, (1_263, steps))?;
     if revised.registers() != incumbent.registers() {
@@ -410,5 +417,6 @@ pub(super) fn verify_physical(
     }
     check_rewrite_memory(&revised, &memory)?;
     check_rewrite_memory(&revised, &observed)?;
-    check_partial_parity_streams(&revised, &trial, &checksum_wire()?, left)
+    check_partial_parity_streams(&revised, &trial, &checksum_wire()?, left)?;
+    Ok(census)
 }

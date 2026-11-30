@@ -1249,3 +1249,18 @@ fn relocated_scratch_rejects_pending_sibling() -> Result<(), String> {
         "arithmetic append accepted a pending sibling",
     )
 }
+
+#[test]
+fn early_exit_recurrence_scratch_probe() -> Result<(), String> {
+    let profile = malbolge::current_profile();
+    let expected = [2, 25, 31, 8, 23, 15, 2];
+    let layout =
+        verified_variable_source_scratch_at_jump(profile, expected, 0, 0)
+            .ok_or("bounded variable scratch failed for complete early exit")?;
+    require_scratch(
+        layout.source().len() == 124
+            && layout.executed_code_positions().len() == 26,
+        "early exit scratch geometry differs",
+    )?;
+    replay_scratch(profile, &layout, &expected, &[&[], &[0, 255, 128]])
+}

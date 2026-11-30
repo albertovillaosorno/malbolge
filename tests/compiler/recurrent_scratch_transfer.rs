@@ -53,6 +53,7 @@ type MaskSearch = (Operands, Uniforms, Orientations);
 type SecondMask<'addresses> = (u32, &'addresses [u32], usize);
 type UniformLimit<'uniforms> = (&'uniforms [(u32, u32)], usize);
 type Census = (usize, usize, usize);
+type ChainedTransferCensus = (Census, Census);
 type RewriteReceipt = (Path, usize, usize);
 type ScratchTrial = (CompactStream, ProfileMachine, Memory);
 type ScratchTrialWithCensus = (ScratchTrial, Census);
@@ -1085,12 +1086,16 @@ fn scratch_transfer_trial_with_triple(
 }
 
 #[test]
-fn scratch_transfer_triple_physical() -> Result<(), String> {
+fn scratch_transfer_triple_non_adoption() -> Result<(), String> {
     let ((trial, revised, _memory), census) =
         scratch_transfer_trial_with_triple(0, [111_015, 110_423, 110_373], 5)?;
-    if census != (542, 197, 107_088) {
-        return Err(format!("triple physical census: {census:?}"));
+    // The frozen 107,088-step hypothesis did not reproduce. Require the
+    // measured negative result, not a successful optimization claim.
+    if census != (542, 196, 107_600) {
+        return Err(format!("triple non-adoption census: {census:?}"));
     }
+    // This is slower than the retained two-fold plus read-only route
+    // witness (107,294 steps). Still check the actual guest semantics.
     check_partial_parity_streams(&revised, &trial, &checksum_wire()?, 0)?;
     Ok(())
 }
@@ -1175,4 +1180,22 @@ fn scratch_transfer_trial(
         ));
     }
     Ok((trial, revised, memory))
+}
+
+// Apply the same final two passes to an independently replayed candidate.
+pub(super) fn measure_chained(
+    (mut trial, incumbent, memory): ScratchTrial,
+    left: u8,
+) -> Result<ChainedTransferCensus, String> {
+    let (ops, runs, replaced) = rewrite(&trial)?;
+    let steps = PREFIX_STEPS.saturating_add(ops.len());
+    install_route(&mut trial, ops, steps)?;
+    let revised = boot_with_geometry(&trial, (1_263, steps))?;
+    if revised.registers() != incumbent.registers() {
+        return Err("chained scratch rewrite changed registers".into());
+    }
+    check_rewrite_memory(&revised, &memory)?;
+    let readonly =
+        readonly_transfer::measure_physical((trial, revised, memory), left)?;
+    Ok(((runs, replaced, steps), readonly))
 }
