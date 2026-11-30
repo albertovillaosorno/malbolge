@@ -37,6 +37,9 @@ from __future__ import annotations
 import builtins
 from dataclasses import dataclass
 import hashlib
+
+# The loader contract checks the actual native factory, not a public proxy.
+# ruff: ignore[import-private-name]
 import importlib._bootstrap_external as bootstrap_external
 import importlib.machinery
 import importlib.util
@@ -174,21 +177,44 @@ _NATIVE_PATH_HOOKS = _NATIVE_TUPLE(
 )
 
 
-def _require_native_path_hooks() -> None:
-    """Reject mutable native pathlib hooks before trusting module selection."""
-    # Pinned PurePath methods still read the mutable host parser at runtime.
-    # A forged splitroot or separator can redirect an uncached exact Path.
-    if (
+def _path_parser_changed() -> bool:
+    return (
         os.path is not _NATIVE_OS_PATH_PARSER
         or os.path.splitroot is not _NATIVE_OS_PATH_SPLITROOT
         or os.path.splitdrive is not _NATIVE_OS_PATH_SPLITDRIVE
-        or os.path.sep is not _NATIVE_OS_PATH_SEP
+    )
+
+
+def _path_spelling_changed() -> bool:
+    return (
+        os.path.sep is not _NATIVE_OS_PATH_SEP
         or os.path.altsep is not _NATIVE_OS_PATH_ALTSEP
         or builtins.bytes is not _NATIVE_BYTES_TYPE
-        or builtins.isinstance is not _NATIVE_ISINSTANCE
-        or builtins.len is not _NATIVE_LEN
-        or stat.S_ISLNK is not _NATIVE_STAT_ISLNK
+    )
+
+
+def _path_stat_predicates_changed() -> bool:
+    return (
+        stat.S_ISLNK is not _NATIVE_STAT_ISLNK
         or stat.S_ISDIR is not _NATIVE_STAT_ISDIR
+    )
+
+
+def _path_runtime_changed() -> bool:
+    return (
+        builtins.isinstance is not _NATIVE_ISINSTANCE
+        or builtins.len is not _NATIVE_LEN
+        or _path_stat_predicates_changed()
+    )
+
+
+def _require_native_path_hooks() -> None:
+    """Reject mutable native pathlib hooks before trusting module selection."""
+    # Keep the original short-circuit order across native parser checks.
+    if (
+        _path_parser_changed()
+        or _path_spelling_changed()
+        or _path_runtime_changed()
     ):
         message = "diff domain module path helpers changed"
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message)
@@ -209,20 +235,26 @@ def _native_path_lstat(path: Path) -> os.stat_result:
     return _NATIVE_OS_LSTAT(_NATIVE_PATH_STRING(path))
 
 
-def _native_path_resolve(path: Path, *, strict: bool = False) -> Path:
-    # The captured realpath still calls mutable builtins and stat predicates.
-    # Check again at resolution, not only at public module-entry preflight.
-    _require_native_path_hooks()
-    # realpath dynamically consults these process-global helpers even when
-    # the outer function is pinned. A changed CWD, lstat, or readlink can
-    # redirect an import, including to a hardlink with identical inode data.
-    if (
+def _resolution_io_changed() -> bool:
+    return (
+        os.readlink is not _NATIVE_OS_READLINK
+        or os.path.join is not _NATIVE_OS_PATH_JOIN
+    )
+
+
+def _resolution_entry_changed() -> bool:
+    return (
         os.fspath is not _NATIVE_OS_FSPATH
         or os.getcwd is not _NATIVE_OS_GETCWD
         or os.lstat is not _NATIVE_OS_LSTAT
-        or os.readlink is not _NATIVE_OS_READLINK
-        or os.path.join is not _NATIVE_OS_PATH_JOIN
-    ):
+    )
+
+
+def _native_path_resolve(path: Path, *, strict: bool = False) -> Path:
+    # Check the native path parser and realpath's dynamic dependencies again
+    # immediately before resolution.
+    _require_native_path_hooks()
+    if _resolution_entry_changed() or _resolution_io_changed():
         message = "diff domain module resolution requires native path helpers"
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message)
     return Path(_NATIVE_OS_REALPATH(_NATIVE_PATH_STRING(path), strict=strict))
@@ -257,6 +289,10 @@ class DiffDomain:
     build_behavior_programs: Callable[[], BehaviorPrograms]
     build_behavior_probe_context: Callable[[Path, Path], ProbeRunContext]
 
+    # The seven independent hooks form the public domain contract.
+    # Preserve its existing call signature instead of introducing an
+    # artificial grouping solely to meet a generic argument budget.
+    # ruff: ignore[too-many-arguments, too-many-positional-arguments]
     def __init__(
         self,
         validate_source_provenance: Callable[[Path], SourcePinEvidence],
@@ -442,7 +478,8 @@ def _resolved_native_module_path(
         _NATIVE_VALUE_ERROR,
         _NATIVE_RUNTIME_ERROR,
     ) as error:
-        message = f"diff domain module resolution failed: {_NATIVE_PATH_STRING(path)!r}"
+        spelling = _NATIVE_PATH_STRING(path)
+        message = f"diff domain module resolution failed: {spelling!r}"
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message) from error
     if _NATIVE_TYPE(resolved) is not _NATIVE_PATH_TYPE:
         message = "diff domain module resolution requires native Path"
@@ -520,20 +557,38 @@ def _restore_domain_registration(
         sys.modules[name] = previous
 
 
-def _prepare_module(
-    resolved: Path, name: str
-) -> tuple[ModuleType, Callable[[ModuleType], object]]:
-    # Ruff does not resolve the captured exception class alias.
-    # ruff: ignore[docstring-extraneous-exception]
-    """Build a loader-bound module before publishing any registration.
+def _loader_read_methods_changed() -> bool:
+    return (
+        importlib.machinery.SourceFileLoader.exec_module
+        is not _NATIVE_SOURCE_LOADER_EXEC
+        or importlib.machinery.SourceFileLoader.get_code
+        is not _NATIVE_SOURCE_LOADER_GET_CODE
+        or importlib.machinery.SourceFileLoader.get_data
+        is not _NATIVE_SOURCE_LOADER_GET_DATA
+    )
 
-    Returns:
-        The unexecuted module and native loader entry point.
 
-    Raises:
-        DomainContractError: The import spec or module is unusable.
+def _loader_source_methods_changed() -> bool:
+    return (
+        importlib.machinery.SourceFileLoader.get_filename
+        is not _NATIVE_SOURCE_LOADER_GET_FILENAME
+        or importlib.machinery.SourceFileLoader.source_to_code
+        is not _NATIVE_SOURCE_LOADER_SOURCE_TO_CODE
+        or importlib.machinery.SourceFileLoader.__init__
+        is not _NATIVE_SOURCE_LOADER_INIT
+    )
 
-    """
+
+def _loader_creation_methods_changed() -> bool:
+    return (
+        importlib.machinery.SourceFileLoader.create_module
+        is not _NATIVE_SOURCE_LOADER_CREATE_MODULE
+        or importlib.machinery.SourceFileLoader.path_stats
+        is not _NATIVE_SOURCE_LOADER_PATH_STATS
+    )
+
+
+def _require_native_import_hooks() -> None:
     if (
         importlib.util.spec_from_file_location is not _NATIVE_IMPORT_SPEC
         or importlib.util.module_from_spec is not _NATIVE_IMPORT_MODULE
@@ -556,25 +611,29 @@ def _prepare_module(
         )
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message)
     if (
-        importlib.machinery.SourceFileLoader.exec_module
-        is not _NATIVE_SOURCE_LOADER_EXEC
-        or importlib.machinery.SourceFileLoader.get_code
-        is not _NATIVE_SOURCE_LOADER_GET_CODE
-        or importlib.machinery.SourceFileLoader.get_data
-        is not _NATIVE_SOURCE_LOADER_GET_DATA
-        or importlib.machinery.SourceFileLoader.get_filename
-        is not _NATIVE_SOURCE_LOADER_GET_FILENAME
-        or importlib.machinery.SourceFileLoader.source_to_code
-        is not _NATIVE_SOURCE_LOADER_SOURCE_TO_CODE
-        or importlib.machinery.SourceFileLoader.__init__
-        is not _NATIVE_SOURCE_LOADER_INIT
-        or importlib.machinery.SourceFileLoader.create_module
-        is not _NATIVE_SOURCE_LOADER_CREATE_MODULE
-        or importlib.machinery.SourceFileLoader.path_stats
-        is not _NATIVE_SOURCE_LOADER_PATH_STATS
+        _loader_read_methods_changed()
+        or _loader_source_methods_changed()
+        or _loader_creation_methods_changed()
     ):
         message = "diff domain module execution reported non-native completion"
         raise _NATIVE_DOMAIN_CONTRACT_ERROR(message)
+
+
+def _prepare_module(
+    resolved: Path, name: str
+) -> tuple[ModuleType, Callable[[ModuleType], object]]:
+    # Ruff does not resolve the captured exception class alias.
+    # ruff: ignore[docstring-extraneous-exception]
+    """Build a loader-bound module before publishing any registration.
+
+    Returns:
+        The unexecuted module and native loader entry point.
+
+    Raises:
+        DomainContractError: The import spec or module is unusable.
+
+    """
+    _require_native_import_hooks()
     try:
         spec = _NATIVE_IMPORT_SPEC(name, _NATIVE_PATH_STRING(resolved))
         loader = spec.loader if spec is not None else None
@@ -672,10 +731,10 @@ def load_diff_domain(path: object) -> DiffDomain:
                 "diff domain module registration changed during validation"
             )
             raise _NATIVE_DOMAIN_CONTRACT_ERROR(message)
-        return domain
     except _NATIVE_EXCEPTION:
         _restore_domain_registration(name, previous)
         raise
+    return domain
 
 
 def _validated_domain(module: ModuleType) -> DiffDomain:
