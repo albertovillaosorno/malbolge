@@ -21,11 +21,11 @@ name = "normalized_static_loop_output"
 path = "../../../tests/compiler/frontend-json-adapter/normalized_static_loop_output.rs"
 
 [dependencies]
-serde.workspace = true
-serde_json.workspace = true
+serde = { workspace = true }
+serde_json = { workspace = true }
 
 [dev-dependencies]
-malbolge.workspace = true
+malbolge = { workspace = true }
 
 [lints]
 workspace = true
