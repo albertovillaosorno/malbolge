@@ -143,8 +143,20 @@ class GuestEofSourceRefusalTests(unittest.TestCase):
                 ),
             )
             self.assertFalse(
-                guest_or_explicit_eof_refusal(self, result, artifact)
+                guest_or_explicit_eof_refusal(
+                    self,
+                    result,
+                    artifact,
+                    expected_outputs={b"": b"\xff", b"\x81\x00": b"\x81"},
+                )
             )
+            with self.assertRaises(AssertionError):
+                _ = guest_or_explicit_eof_refusal(
+                    self,
+                    result,
+                    artifact,
+                    expected_outputs={b"\x81\x00": b"\x00"},
+                )
             self.assertFalse(artifact.exists())
 
     def test_crash_and_ambiguous_failure_cannot_pass_as_unsupported(

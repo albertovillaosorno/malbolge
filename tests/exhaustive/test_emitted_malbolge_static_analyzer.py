@@ -2009,7 +2009,11 @@ def _assert_evolved_read_observation_source_maps() -> None:
         b" \n" + _DATA_LINEAGE_WRITE_SOURCE,
         worklist_state_limit=_DATA_LINEAGE_WORKLIST_STATE_LIMIT,
     )
-    data = data_report.bounded_worklist_evolved_data_read_observation_source_contexts
+    data = (
+        data_report
+        # Check the context attached to the evolved read.
+        .bounded_worklist_evolved_data_read_observation_source_contexts
+    )
     assert len(data) == 1
     assert data[0].source_position == _DATA_LINEAGE_OBSERVATION_SOURCE_POSITION
     assert data[0].source_byte_offset == _DATA_LINEAGE_OBSERVATION_SOURCE_OFFSET
@@ -3170,7 +3174,11 @@ def _assert_planned_write_matches_changed_encryption(
     planned = (
         report.bounded_worklist_planned_data_write_observation_source_contexts
     )
-    changed = report.bounded_worklist_changed_encryption_input_observation_source_contexts
+    changed = (
+        report
+        # Compare changes against the independently planned writes.
+        .bounded_worklist_changed_encryption_input_observation_source_contexts
+    )
     assert len(planned) == _WORKLIST_INPUT_VALUE_COUNT
     assert len(changed) == len(planned)
     assert tuple(item.observation_index for item in planned) == tuple(
@@ -3244,7 +3252,11 @@ def _assert_input_crazy_initial_value_source_contexts(
         item.value_source_byte_offset == _SECOND_LOADED_SOURCE_BYTE_OFFSET
         for item in branch_fetches
     )
-    reads = report.bounded_worklist_initial_value_data_read_observation_source_contexts
+    reads = (
+        report
+        # Check reads of the original loaded value.
+        .bounded_worklist_initial_value_data_read_observation_source_contexts
+    )
     assert len(reads) == _WORKLIST_INPUT_VALUE_COUNT
     assert all(item.address == 1 for item in reads)
     assert all(item.value == _INPUT_CRAZY_SOURCE[1] for item in reads)
@@ -3252,7 +3264,11 @@ def _assert_input_crazy_initial_value_source_contexts(
         item.value_source_byte_offset == _SECOND_LOADED_SOURCE_BYTE_OFFSET
         for item in reads
     )
-    encryption = report.bounded_worklist_initial_encryption_input_observation_source_contexts
+    encryption = (
+        report
+        # Check the initial encryption input separately.
+        .bounded_worklist_initial_encryption_input_observation_source_contexts
+    )
     assert len(encryption) == 1
     assert (encryption[0].address, encryption[0].value) == (
         0,
@@ -3267,7 +3283,11 @@ def _assert_input_crazy_initial_value_source_contexts(
 def _assert_changed_encryption_input_observation_source_map(
     report: _Report,
 ) -> None:
-    contexts = report.bounded_worklist_changed_encryption_input_observation_source_contexts
+    contexts = (
+        report
+        # Check the source map for every changed encryption input.
+        .bounded_worklist_changed_encryption_input_observation_source_contexts
+    )
     assert len(contexts) == _INPUT_CRAZY_CHANGED_ENCRYPTION_INPUT_COUNT
     assert tuple(item.observation_index for item in contexts) == tuple(
         range(_INPUT_CRAZY_CHANGED_ENCRYPTION_INPUT_COUNT)
@@ -3500,7 +3520,11 @@ def _assert_entry_evolved_data_observation_source_map(
 
 
 def _assert_entry_mutation_observation_source_map(report: _Report) -> None:
-    contexts = report.bounded_worklist_effective_data_mutation_observation_source_contexts
+    contexts = (
+        report
+        # Check source coordinates for every effective mutation.
+        .bounded_worklist_effective_data_mutation_observation_source_contexts
+    )
     assert len(contexts) == _ENTRY_EFFECTIVE_DATA_MUTATION_COUNT
     assert tuple(item.observation_index for item in contexts) == tuple(
         range(_ENTRY_EFFECTIVE_DATA_MUTATION_COUNT)
