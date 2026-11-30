@@ -46,6 +46,8 @@ from stat import S_ISREG
 import subprocess as sp
 from typing import Self
 from typing import TYPE_CHECKING
+from typing import TypedDict
+from typing import Unpack
 from typing import cast
 from typing import final
 from typing import override
@@ -78,6 +80,14 @@ WINDOWS_MARKER_BYTES = (
 )
 WRAPPER_LIBRARY_PATH = "LD_LIBRARY_PATH"
 WRAPPER_CLANG_EXEC = 'exec "$ROOT/bin/clang" "$@"'
+
+
+class _WalkOptions(TypedDict, total=False):
+    """Native keyword options forwarded by walk fault-injection callbacks."""
+
+    top_down: bool
+    on_error: Callable[[OSError], object] | None
+    follow_symlinks: bool
 
 
 def _copy_target_is_file(target: BufferedRandom, path: Path) -> bool:
@@ -334,7 +344,7 @@ def test_linux_import_rejects_drift_after_staging_cleanup(
         owned_child: tuple[int, int] | None,
     ) -> None:
         nonlocal altered
-        native_cleanup(staging, staged, owned_staging, owned_child)
+        native_cleanup(staging, staged, owned_staging, owned_child=owned_child)
         assert destination.is_dir()
         altered = True
         if mutation.startswith("overwrite-"):
@@ -357,7 +367,7 @@ def test_linux_import_rejects_drift_after_staging_cleanup(
                 b"foreign"
             )
         else:
-            marker.rename(destination / "parked-original-marker")
+            _ = marker.rename(destination / "parked-original-marker")
             _ = marker.write_bytes(b"foreign marker")
 
     with monkeypatch.context() as isolated:
@@ -556,7 +566,7 @@ def test_llvm_marker_writer_rechecks_after_parent_close(
                 content = marker.read_bytes()
                 _ = marker.write_bytes(b"!" + content[1:])
             else:
-                marker.rename(root / "parked-original-marker")
+                _ = marker.rename(root / "parked-original-marker")
                 _ = marker.write_bytes(b"foreign marker")
 
     with monkeypatch.context() as isolated:
@@ -1108,10 +1118,8 @@ def test_llvm_marker_reader_closes_fd_on_foreign_plain_stream(
         ):
             _ = os.fstat(opened[0])
     finally:
-        try:
+        with suppress(OSError):
             os.close(opened[0])
-        except OSError:
-            pass
 
 
 def test_llvm_marker_reader_rejects_different_native_stream(
@@ -1141,10 +1149,8 @@ def test_llvm_marker_reader_rejects_different_native_stream(
         ):
             _ = os.fstat(opened[0])
     finally:
-        try:
+        with suppress(OSError):
             os.close(opened[0])
-        except OSError:
-            pass
     # The marker was rejected, not rewritten, and ordinary reading still works.
     assert marker.read_bytes() == outside.read_bytes()
 
@@ -1437,7 +1443,7 @@ def test_linux_import_rejects_staged_content_change_during_destination_setup(
         parent = native_ensure(root)
         if not mutated:
             mutated = True
-            if mutation in ("overwrite-tool", "overwrite-header-restored-time"):
+            if mutation in {"overwrite-tool", "overwrite-header-restored-time"}:
                 target = (
                     staged / "bin/clang"
                     if mutation == "overwrite-tool"
@@ -1544,8 +1550,8 @@ def test_linux_import_rejects_replaced_staging_without_deleting_foreign_tree(
             staged, observed, expected_staged_inode=expected_staged_inode
         )
         replacement = staging if target == "staging" else staged
-        replacement.rename(parked)
-        foreign.rename(replacement)
+        _ = replacement.rename(parked)
+        _ = foreign.rename(replacement)
 
     monkeypatch.setattr(llvm_validation, "_stage_linux_llvm", swapped_stage)
     with pytest.raises(llvm_validation.LlvmImportError, match="staging"):
@@ -2197,7 +2203,7 @@ def test_linux_wrapper_rejects_leaf_swapped_after_open(
 
     def swapped_write(descriptor: int, data: bytes) -> int:
         count = native_write(descriptor, data)
-        wrapper.rename(parked)
+        _ = wrapper.rename(parked)
         _ = wrapper.symlink_to(outside)
         return count
 
@@ -2321,7 +2327,7 @@ def test_relative_linux_host_observation_pins_sources_before_callbacks(
     observation = _host_observation(tmp_path)
     foreign = tmp_path / "foreign"
     foreign.mkdir()
-    shutil.copytree(tmp_path / "host", foreign / "host")
+    _ = shutil.copytree(tmp_path / "host", foreign / "host")
     _ = (foreign / "host/bin/clang").write_bytes(b"substituted clang")
     checkout = tmp_path / "checkout"
     checkout.mkdir()
@@ -2456,7 +2462,9 @@ def test_llvm_resource_scan_rejects_unreadable_nested_directory(
     real_scandir = os.scandir
     scan_fault = PermissionError("LLVM resource directory unreadable")
 
-    def fail_nested_scan(path: str | os.PathLike[str]):
+    def fail_nested_scan(
+        path: str | os.PathLike[str],
+    ) -> object:
         if Path(path) == scan_target:
             raise scan_fault
         return real_scandir(path)
@@ -2469,7 +2477,7 @@ def test_llvm_resource_scan_rejects_unreadable_nested_directory(
             ).ready
         else:
             with pytest.raises(llvm_validation.LlvmImportError) as raised:
-                llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
+                _ = llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
                     observation.resource_dir
                 )
             assert raised.value.__cause__ is scan_fault
@@ -2486,11 +2494,11 @@ def test_llvm_inspection_rejects_resource_traversal_fault(
     native_walk = Path.walk
 
     def failed_scan(
-        path: Path, **kwargs: object
-    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
+        path: Path, **kwargs: Unpack[_WalkOptions]
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:
         if path == resources:
             raise OSError("resource traversal interrupted")
-        return native_walk(path, **kwargs)  # type: ignore[arg-type]
+        return native_walk(path, **kwargs)
 
     monkeypatch.setattr(Path, "walk", failed_scan)
     assert not llvm_validation.inspect_llvm(tmp_path, LINUX_PLATFORM).ready
@@ -2655,7 +2663,7 @@ def test_linux_import_rejects_incomplete_resource_enumeration(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "iterdir", changed_enumeration)
         with pytest.raises(llvm_validation.LlvmImportError, match="resource"):
-            llvm_validation.import_linux_llvm(tmp_path, observation)
+            _ = llvm_validation.import_linux_llvm(tmp_path, observation)
     assert changed
     assert not (tmp_path / llvm_validation.LLVM_ROOT).exists()
 
@@ -2687,8 +2695,8 @@ def test_llvm_resource_scan_rejects_correlated_walk_and_iterdir_omission(
     native_iterdir = Path.iterdir
 
     def incomplete_walk(
-        path: Path, **kwargs: object
-    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
+        path: Path, **kwargs: Unpack[_WalkOptions]
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:
         for directory, folders, files in native_walk(path, **kwargs):  # type: ignore[arg-type]
             if directory == resources:
                 if omitted in folders:
@@ -2808,11 +2816,11 @@ def test_linux_import_types_resource_traversal_failure(
     original = Path.walk
 
     def broken_resource_traversal(
-        path: Path, **kwargs: object
-    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
+        path: Path, **kwargs: Unpack[_WalkOptions]
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:
         if path == observation.resource_dir:
             raise error
-        return original(path, **kwargs)  # type: ignore[arg-type]
+        return original(path, **kwargs)
 
     monkeypatch.setattr(Path, "walk", broken_resource_traversal)
     with pytest.raises(
@@ -2875,7 +2883,8 @@ def test_llvm_host_version_rejects_embedded_or_qualified_release(
         "LLVM (http://llvm.org/):\n  LLVM version 22.1.8\n  Debug build.",
         "clang version 22.1.8 (https://github.com/llvm/llvm-project 85ac560)",
         (
-            "clang version 22.1.8 (https://github.com/llvm/llvm-project 85ac560)\n"
+            "clang version 22.1.8 "
+            "(https://github.com/llvm/llvm-project 85ac560)\n"
             "Target: x86_64-unknown-linux-gnu\nThread model: posix\n"
             "InstalledDir: /opt/LLVM-22.1.8-Linux-X64/bin"
         ),
@@ -3248,7 +3257,7 @@ def test_windows_aliases_reject_masked_symlink_destinations(
     target = root / "jig-bin"
     if target_kind == "alias":
         target.mkdir()
-        target = target / "clang.bin"
+        target /= "clang.bin"
         sentinel = outside / "clang.bin"
         _ = sentinel.write_bytes(b"outside-alias-bytes")
     else:
@@ -3342,7 +3351,7 @@ def test_windows_aliases_reject_forged_hardlink_publication(
                 native_link(source, destination, dst_dir_fd=dst_dir_fd)
                 return False
             return None
-        native_link(source, destination, dst_dir_fd=dst_dir_fd)
+        return native_link(source, destination, dst_dir_fd=dst_dir_fd)
 
     monkeypatch.setattr(os, "link", forged_link)
     with pytest.raises(llvm_validation.LlvmImportError, match="link"):
@@ -3403,7 +3412,7 @@ def test_windows_alias_fallback_rejects_leaf_swapped_during_copy(
     ) -> None:
         native_copy(source, target, length)
         if _copy_target_is_file(target, alias):
-            alias.rename(parked)
+            _ = alias.rename(parked)
             _ = alias.symlink_to(outside)
 
     monkeypatch.setattr(os, "link", no_hardlinks)
@@ -3661,7 +3670,7 @@ def test_llvm_import_fallback_copy_does_not_write_to_swapped_parent(
         encoding: str | None = None,
         errors: str | None = None,
         newline: str | None = None,
-    ):
+    ) -> object:
         if path == destination and mode == "x+b":
             swap_parent()
         return native_path_open(
@@ -3757,7 +3766,7 @@ def test_llvm_copy_file_rejects_destination_mutation_on_parent_close(
                         destination, ns=(before.st_atime_ns, before.st_mtime_ns)
                     )
                 else:
-                    destination.rename(parked)
+                    _ = destination.rename(parked)
                     _ = destination.write_bytes(b"foreign destination")
 
     with monkeypatch.context() as isolated:
@@ -3812,7 +3821,7 @@ def test_llvm_copy_file_rejects_output_stream_close_mutation(
                     destination, ns=(previous.st_atime_ns, previous.st_mtime_ns)
                 )
             else:
-                destination.rename(parked)
+                _ = destination.rename(parked)
                 _ = destination.write_bytes(b"foreign copied payload")
 
     with monkeypatch.context() as isolated:
@@ -3873,7 +3882,7 @@ def test_llvm_resource_byte_verification_rejects_postclose_drift(
                 _ = target.write_bytes(b"!" + original[1:])
                 os.utime(target, ns=(before.st_atime_ns, before.st_mtime_ns))
             else:
-                target.rename(parked)
+                _ = target.rename(parked)
                 _ = target.write_bytes(b"foreign header bytes")
 
     receipt_source = llvm_validation._resource_member_receipt(  # pyright: ignore[reportPrivateUsage]
@@ -3889,7 +3898,10 @@ def test_llvm_resource_byte_verification_rejects_postclose_drift(
             llvm_validation.LlvmImportError, match=r"resource|close"
         ):
             llvm_validation._require_matching_resource_bytes(  # pyright: ignore[reportPrivateUsage]
-                source, target, receipt_source, receipt_target
+                source,
+                target,
+                source_receipt=receipt_source,
+                destination_receipt=receipt_target,
             )
     assert changed
     assert not target_fds
@@ -3926,7 +3938,7 @@ def test_llvm_resource_byte_comparison_pins_identity_before_final_receipt(
                         target, ns=(before.st_atime_ns, before.st_mtime_ns)
                     )
                 else:
-                    target.rename(parked)
+                    _ = target.rename(parked)
                     _ = target.write_bytes(b"foreign resource content")
         return receipt
 
@@ -3940,7 +3952,10 @@ def test_llvm_resource_byte_comparison_pins_identity_before_final_receipt(
             llvm_validation.LlvmImportError, match=r"resource|identity"
         ):
             llvm_validation._require_matching_resource_bytes(  # pyright: ignore[reportPrivateUsage]
-                source, target, source_receipt, target_receipt
+                source,
+                target,
+                source_receipt=source_receipt,
+                destination_receipt=target_receipt,
             )
     assert calls == 2
     assert source.read_bytes() == original
@@ -3968,7 +3983,7 @@ def test_llvm_import_fallback_reads_native_source_not_foreign_path_stream(
 
     def foreign_stream(
         path: Path, mode: str = "r", *args: object, **kwargs: object
-    ):
+    ) -> object:
         if path == source and mode == "rb":
             diverted.append(path)
             return BytesIO(FOREIGN_TOOL_BYTES)
@@ -5825,7 +5840,7 @@ def test_linux_destination_parent_creation_does_not_write_to_swapped_ancestor(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "mkdir", swap_during_parent_creation)
         with pytest.raises(llvm_validation.LlvmImportError):
-            llvm_validation._ensure_physical_import_parent(  # pyright: ignore[reportPrivateUsage]
+            _ = llvm_validation._ensure_physical_import_parent(  # pyright: ignore[reportPrivateUsage]
                 root
             )
     assert swapped
@@ -5857,7 +5872,7 @@ def test_llvm_resource_copy_rejects_source_swapped_after_preflight(
 
     def swap_after_preflight(path: Path) -> None:
         nonlocal swapped
-        original_check(path)
+        _ = original_check(path)
         if path == source and not swapped:
             _ = source.rename(parked)
             if replacement == "symlink":
@@ -5964,18 +5979,18 @@ def test_llvm_resource_preflight_rejects_forged_recursive_members(
     native_walk = Path.walk
 
     def forged_walk(
-        path: Path, **kwargs: object
-    ) -> Iterator[tuple[Path, list[str], list[str] | list[Path | str]]]:  # type: ignore[no-untyped-def]
+        path: Path, **kwargs: Unpack[_WalkOptions]
+    ) -> Iterator[tuple[Path, list[str], list[str] | list[Path | str]]]:
         if path == root:
             return iter(((root, [], [member]),))
-        return native_walk(path, **kwargs)  # type: ignore[arg-type]
+        return native_walk(path, **kwargs)
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "walk", forged_walk)
         with pytest.raises(
             llvm_validation.LlvmImportError, match="resource member"
         ):
-            llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
+            _ = llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
                 root
             )
     assert outside.read_bytes() == b"foreign resource content"
@@ -5995,8 +6010,8 @@ def test_llvm_resource_preflight_rejects_suppressed_walk_member(
     native_walk = Path.walk
 
     def suppress_member(
-        path: Path, **kwargs: object
-    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
+        path: Path, **kwargs: Unpack[_WalkOptions]
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:
         if path == root:
             for directory, folders, files in native_walk(path, **kwargs):  # type: ignore[arg-type]
                 if directory == root:
@@ -6012,14 +6027,14 @@ def test_llvm_resource_preflight_rejects_suppressed_walk_member(
                         ]
                 yield directory, folders, files
         else:
-            yield from native_walk(path, **kwargs)  # type: ignore[arg-type]
+            yield from native_walk(path, **kwargs)
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "walk", suppress_member)
         with pytest.raises(
             llvm_validation.LlvmImportError, match="resource member"
         ):
-            llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
+            _ = llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
                 root
             )
     assert hidden_file.read_bytes() == RESOURCE_BYTES
@@ -6038,8 +6053,8 @@ def test_llvm_resource_preflight_rejects_directory_misclassified_as_file(
     native_walk = Path.walk
 
     def misclassified_walk(
-        path: Path, **kwargs: object
-    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
+        path: Path, **kwargs: Unpack[_WalkOptions]
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:
         for directory, folders, files in native_walk(path, **kwargs):  # type: ignore[arg-type]
             if directory == root:
                 folders.remove(include.name)
@@ -6051,7 +6066,7 @@ def test_llvm_resource_preflight_rejects_directory_misclassified_as_file(
         with pytest.raises(
             llvm_validation.LlvmImportError, match="resource member"
         ):
-            llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
+            _ = llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
                 root
             )
     assert header.read_bytes() == RESOURCE_BYTES
@@ -6069,8 +6084,8 @@ def test_llvm_resource_preflight_rejects_missing_directory_visit(
     native_walk = Path.walk
 
     def skip_directory_visit(
-        path: Path, **kwargs: object
-    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
+        path: Path, **kwargs: Unpack[_WalkOptions]
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:
         for directory, folders, files in native_walk(path, **kwargs):  # type: ignore[arg-type]
             if directory == root:
                 yield directory, folders, files
@@ -6078,7 +6093,7 @@ def test_llvm_resource_preflight_rejects_missing_directory_visit(
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "walk", skip_directory_visit)
         with pytest.raises(llvm_validation.LlvmImportError, match="resource"):
-            llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
+            _ = llvm_validation._require_physical_resources(  # pyright: ignore[reportPrivateUsage]
                 root
             )
     assert header.read_bytes() == RESOURCE_BYTES
@@ -6106,7 +6121,7 @@ def test_llvm_resource_copy_refuses_foreign_iterator_members(
         _ = outside.write_bytes(b"untrusted header")
     native_iterdir = Path.iterdir
 
-    def forged_iterdir(path: Path) -> Iterator[Path | str]:  # type: ignore[no-untyped-def]
+    def forged_iterdir(path: Path) -> Iterator[Path | str]:
         if path == source:
             member: Path | str = outside
             if kind == "foreign-type":
@@ -6202,7 +6217,7 @@ def test_llvm_resource_copy_rejects_late_source_directory_swap(
     native_iterdir = Path.iterdir
     swapped = False
 
-    def swapped_iterdir(directory: Path) -> Iterator[Path]:  # type: ignore[no-untyped-def]
+    def swapped_iterdir(directory: Path) -> Iterator[Path]:
         nonlocal swapped
         if directory == original and not swapped:
             _ = original.rename(parked)
@@ -6378,7 +6393,7 @@ def test_llvm_aliases_reject_parent_swapped_between_directory_and_wrapper(
             substitute_before_first_wrapper,
         )
         with pytest.raises(llvm_validation.LlvmImportError, match="parent"):
-            llvm_validation._write_linux_aliases(  # pyright: ignore[reportPrivateUsage]
+            _ = llvm_validation._write_linux_aliases(  # pyright: ignore[reportPrivateUsage]
                 staged
             )
     assert swapped
@@ -6523,7 +6538,7 @@ def test_llvm_staging_marker_parent_stat_failure_is_typed(
         with pytest.raises(
             OSError, check=lambda error: error.errno == errno.EBADF
         ):
-            native_fstat(descriptor)
+            _ = native_fstat(descriptor)
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires POSIX parent swapping")
@@ -6558,11 +6573,11 @@ def test_windows_aliases_never_create_under_swapped_parent(
             Path(path) == alias_root
             or (path == "jig-bin" and dir_fd is not None)
         ):
-            selected.rename(parked)
+            _ = selected.rename(parked)
             if replacement == "symlink":
                 selected.symlink_to(foreign, target_is_directory=True)
             else:
-                foreign.rename(selected)
+                _ = foreign.rename(selected)
             swapped = True
         original_mkdir(path, mode, dir_fd=dir_fd)
 
@@ -6598,9 +6613,9 @@ def test_windows_aliases_reject_root_swapped_before_marker(
         result = original_check(path, platform_id)
         calls += 1
         if calls == 2:
-            root.rename(parked)
+            _ = root.rename(parked)
             if replacement == "physical":
-                foreign.rename(root)
+                _ = foreign.rename(root)
             else:
                 root.symlink_to(foreign, target_is_directory=True)
         return result
@@ -6681,11 +6696,13 @@ def test_linux_import_cleanup_never_deletes_swapped_staging(
         owned_child: tuple[int, int] | None,
     ) -> bool:
         nonlocal swapped
-        ready = original_guard(path, staged, owned_staging, owned_child)
+        ready = original_guard(
+            path, staged, owned_staging, owned_child=owned_child
+        )
         if ready and not swapped:
-            staging.rename(parked)
+            _ = staging.rename(parked)
             if replacement == "physical":
-                foreign.rename(staging)
+                _ = foreign.rename(staging)
             else:
                 staging.symlink_to(foreign, target_is_directory=True)
             swapped = True
@@ -6755,9 +6772,9 @@ def test_linux_import_cleanup_pins_stage_before_recursive_child_removal(
     ) -> None:
         nonlocal swapped
         if not swapped and (Path(path) == staging or path == "bin"):
-            staging.rename(parked)
+            _ = staging.rename(parked)
             if replacement == "physical":
-                foreign.rename(staging)
+                _ = foreign.rename(staging)
             else:
                 staging.symlink_to(foreign, target_is_directory=True)
             swapped = True
@@ -6772,9 +6789,9 @@ def test_linux_import_cleanup_pins_stage_before_recursive_child_removal(
     ) -> int:
         nonlocal swapped
         if not swapped and path == "bin" and dir_fd is not None:
-            staging.rename(parked)
+            _ = staging.rename(parked)
             if replacement == "physical":
-                foreign.rename(staging)
+                _ = foreign.rename(staging)
             else:
                 staging.symlink_to(foreign, target_is_directory=True)
             swapped = True
@@ -6861,9 +6878,9 @@ def test_linux_import_cleanup_rejects_child_swapped_after_status(
             path, dir_fd=dir_fd, follow_symlinks=follow_symlinks
         )
         if not swapped and path == child.name and dir_fd is not None:
-            child.rename(parked)
+            _ = child.rename(parked)
             if replacement == "physical":
-                foreign.rename(child)
+                _ = foreign.rename(child)
             else:
                 child.symlink_to(foreign, target_is_directory=True)
             swapped = True
@@ -6914,9 +6931,9 @@ def test_linux_import_cleanup_preserves_swapped_nested_directory(
 
     def swap_bin() -> None:
         nonlocal swapped
-        bin_dir.rename(parked)
+        _ = bin_dir.rename(parked)
         if replacement == "physical":
-            foreign.rename(bin_dir)
+            _ = foreign.rename(bin_dir)
         else:
             bin_dir.symlink_to(foreign, target_is_directory=True)
         swapped = True
@@ -6984,15 +7001,15 @@ def test_linux_import_cleanup_preserves_nested_directory_swapped_after_open(
 
     def swap_before_scandir(
         path: str | os.PathLike[str] | int,
-    ) -> os.ScandirIterator[str]:
+    ) -> object:
         nonlocal swapped
         if type(path) is int and not swapped and bin_dir.is_dir():
             opened = os.fstat(path)
             named = bin_dir.lstat()
             if (opened.st_dev, opened.st_ino) == (named.st_dev, named.st_ino):
-                bin_dir.rename(parked)
+                _ = bin_dir.rename(parked)
                 if replacement == "physical":
-                    foreign.rename(bin_dir)
+                    _ = foreign.rename(bin_dir)
                 else:
                     bin_dir.symlink_to(foreign, target_is_directory=True)
                 swapped = True
@@ -7037,7 +7054,7 @@ def test_linux_staging_cleanup_scandir_cannot_suppress_invalid_members(
         def __enter__(self) -> object:
             return (
                 []
-                if forgery in ("redirected-entry", "bad-close", "close-fault")
+                if forgery in {"redirected-entry", "bad-close", "close-fault"}
                 else self
             )
 
@@ -7048,13 +7065,13 @@ def test_linux_staging_cleanup_scandir_cannot_suppress_invalid_members(
             return iter(()) if forgery == "iterator-redirect" else self
 
         def __next__(self) -> object:
-            if forgery in ("bad-close", "close-fault"):
+            if forgery in {"bad-close", "close-fault"}:
                 raise StopIteration
             return object()
 
         def close(self) -> object:
             closed.append("closed")
-            if forgery in ("close-fault", "body-close-fault"):
+            if forgery in {"close-fault", "body-close-fault"}:
                 raise OSError("untrusted scan cleanup failure")
             return True if forgery == "bad-close" else None
 
