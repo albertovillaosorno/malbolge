@@ -47,6 +47,7 @@ import subprocess as sp
 import sys
 from typing import BinaryIO
 from typing import Never
+from typing import Self
 from typing import TYPE_CHECKING
 from typing import cast
 from typing import override
@@ -1552,7 +1553,7 @@ def test_cli_rejects_non_native_binary_read_receipts(
         def __init__(self, inner: BinaryIO) -> None:
             self.inner = inner
 
-        def __enter__(self) -> ForgedStream:
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(
@@ -1616,7 +1617,7 @@ def test_cli_rejects_foreign_opened_stream_descriptor(
         def __init__(self, inner: BinaryIO) -> None:
             self.inner: BinaryIO = inner
 
-        def __enter__(self) -> ForgedStream:
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(
@@ -1677,7 +1678,7 @@ def test_cli_contains_binary_stream_read_and_close_faults(
         def __init__(self, inner: BinaryIO) -> None:
             self.inner: BinaryIO = inner
 
-        def __enter__(self) -> FaultyStream:
+        def __enter__(self) -> Self:
             return self
 
         def __exit__(

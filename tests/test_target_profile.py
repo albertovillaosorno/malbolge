@@ -39,6 +39,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from typing import Never
 from typing import Self
 from typing import TYPE_CHECKING
 from typing import cast
@@ -1148,7 +1149,7 @@ def test_profile_json_parser_refuses_foreign_mapping_receipts(
     """JSON map and key subclasses are rejected before inherited hooks run."""
 
     class ForeignMap(dict[str, object]):
-        def items(self):  # type: ignore[override]
+        def items(self) -> Never:  # type: ignore[override]
             raise AssertionError("foreign profile map iteration executed")
 
     class ForeignKey(str):
@@ -1237,11 +1238,11 @@ def test_profile_duplicate_key_hook_refuses_foreign_containers(
     """The JSON object-pairs callback never executes foreign list/key hooks."""
 
     class ForeignPairs(list[tuple[str, object]]):
-        def __iter__(self):  # type: ignore[override]
+        def __iter__(self) -> Never:  # type: ignore[override]
             raise AssertionError("foreign JSON pairs iteration executed")
 
     class ForeignPair(tuple[str, object]):
-        def __iter__(self):  # type: ignore[override]
+        def __iter__(self) -> Never:  # type: ignore[override]
             raise AssertionError("foreign JSON pair iteration executed")
 
     class ForeignKey(str):

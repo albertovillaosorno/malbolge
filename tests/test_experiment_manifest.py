@@ -1368,7 +1368,7 @@ def test_toml_parser_cannot_return_foreign_mapping_or_key(
     """Forged parser result containers never run mapping or key hooks."""
 
     class ForeignMap(dict[str, object]):
-        def items(self):  # type: ignore[override]
+        def items(self) -> Never:  # type: ignore[override]
             raise AssertionError("foreign TOML map iteration invoked")
 
     class ForeignKey(str):

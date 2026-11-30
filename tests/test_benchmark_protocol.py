@@ -1486,7 +1486,7 @@ def test_protocol_parser_rejects_foreign_containers_before_hooks(
     """Native TOML parser receipts cannot delegate iteration to subclasses."""
 
     class ForeignMap(dict[str, object]):
-        def items(self):  # type: ignore[override]
+        def items(self) -> Never:  # type: ignore[override]
             raise AssertionError("foreign protocol map iteration invoked")
 
     class ForeignKey(str):
@@ -1496,7 +1496,7 @@ def test_protocol_parser_rejects_foreign_containers_before_hooks(
             raise AssertionError("foreign protocol key formatting invoked")
 
     class ForeignArray(list[object]):
-        def __iter__(self):  # type: ignore[override]
+        def __iter__(self) -> Never:  # type: ignore[override]
             raise AssertionError("foreign protocol array iteration invoked")
 
     native = validator.tomllib.loads(_text(DETERMINISTIC))

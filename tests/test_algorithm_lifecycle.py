@@ -794,7 +794,7 @@ def test_lifecycle_parser_rejects_foreign_mapping_receipts(
     """Untrusted mapping or key subclasses cannot execute iteration hooks."""
 
     class ForeignMap(dict[str, object]):
-        def items(self):  # type: ignore[override]
+        def items(self) -> Never:  # type: ignore[override]
             raise AssertionError("foreign lifecycle map iteration executed")
 
     class ForeignKey(str):

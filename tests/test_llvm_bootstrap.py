@@ -2485,7 +2485,9 @@ def test_llvm_inspection_rejects_resource_traversal_fault(
     resources = root / "lib/clang/22"
     native_walk = Path.walk
 
-    def failed_scan(path: Path, **kwargs: object):  # type: ignore[no-untyped-def]
+    def failed_scan(
+        path: Path, **kwargs: object
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
         if path == resources:
             raise OSError("resource traversal interrupted")
         return native_walk(path, **kwargs)  # type: ignore[arg-type]
@@ -2638,7 +2640,7 @@ def test_linux_import_rejects_incomplete_resource_enumeration(
     original_iterdir = Path.iterdir
     changed = False
 
-    def changed_enumeration(path: Path):
+    def changed_enumeration(path: Path) -> Iterator[Path]:
         nonlocal changed
         if path == source and not changed:
             changed = True
@@ -2684,7 +2686,9 @@ def test_llvm_resource_scan_rejects_correlated_walk_and_iterdir_omission(
     native_walk = Path.walk
     native_iterdir = Path.iterdir
 
-    def incomplete_walk(path: Path, **kwargs: object):  # type: ignore[no-untyped-def]
+    def incomplete_walk(
+        path: Path, **kwargs: object
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
         for directory, folders, files in native_walk(path, **kwargs):  # type: ignore[arg-type]
             if directory == resources:
                 if omitted in folders:
@@ -2693,7 +2697,7 @@ def test_llvm_resource_scan_rejects_correlated_walk_and_iterdir_omission(
                     files.remove(omitted)
             yield directory, folders, files
 
-    def incomplete_iterdir(path: Path):
+    def incomplete_iterdir(path: Path) -> Iterator[Path]:
         return (
             member
             for member in native_iterdir(path)
@@ -2803,7 +2807,9 @@ def test_linux_import_types_resource_traversal_failure(
     error = _ResourceTraversalError("untrusted")
     original = Path.walk
 
-    def broken_resource_traversal(path: Path, **kwargs: object):  # type: ignore[no-untyped-def]
+    def broken_resource_traversal(
+        path: Path, **kwargs: object
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
         if path == observation.resource_dir:
             raise error
         return original(path, **kwargs)  # type: ignore[arg-type]
@@ -5957,7 +5963,9 @@ def test_llvm_resource_preflight_rejects_forged_recursive_members(
         member = outside
     native_walk = Path.walk
 
-    def forged_walk(path: Path, **kwargs: object):  # type: ignore[no-untyped-def]
+    def forged_walk(
+        path: Path, **kwargs: object
+    ) -> Iterator[tuple[Path, list[str], list[str] | list[Path | str]]]:  # type: ignore[no-untyped-def]
         if path == root:
             return iter(((root, [], [member]),))
         return native_walk(path, **kwargs)  # type: ignore[arg-type]
@@ -5986,7 +5994,9 @@ def test_llvm_resource_preflight_rejects_suppressed_walk_member(
     hidden_dir.mkdir()
     native_walk = Path.walk
 
-    def suppress_member(path: Path, **kwargs: object):  # type: ignore[no-untyped-def]
+    def suppress_member(
+        path: Path, **kwargs: object
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
         if path == root:
             for directory, folders, files in native_walk(path, **kwargs):  # type: ignore[arg-type]
                 if directory == root:
@@ -6027,7 +6037,9 @@ def test_llvm_resource_preflight_rejects_directory_misclassified_as_file(
     _ = header.write_bytes(RESOURCE_BYTES)
     native_walk = Path.walk
 
-    def misclassified_walk(path: Path, **kwargs: object):  # type: ignore[no-untyped-def]
+    def misclassified_walk(
+        path: Path, **kwargs: object
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
         for directory, folders, files in native_walk(path, **kwargs):  # type: ignore[arg-type]
             if directory == root:
                 folders.remove(include.name)
@@ -6056,7 +6068,9 @@ def test_llvm_resource_preflight_rejects_missing_directory_visit(
     _ = header.write_bytes(RESOURCE_BYTES)
     native_walk = Path.walk
 
-    def skip_directory_visit(path: Path, **kwargs: object):  # type: ignore[no-untyped-def]
+    def skip_directory_visit(
+        path: Path, **kwargs: object
+    ) -> Iterator[tuple[Path, list[str], list[str]]]:  # type: ignore[no-untyped-def]
         for directory, folders, files in native_walk(path, **kwargs):  # type: ignore[arg-type]
             if directory == root:
                 yield directory, folders, files
@@ -6092,7 +6106,7 @@ def test_llvm_resource_copy_refuses_foreign_iterator_members(
         _ = outside.write_bytes(b"untrusted header")
     native_iterdir = Path.iterdir
 
-    def forged_iterdir(path: Path):  # type: ignore[no-untyped-def]
+    def forged_iterdir(path: Path) -> Iterator[Path | str]:  # type: ignore[no-untyped-def]
         if path == source:
             member: Path | str = outside
             if kind == "foreign-type":
@@ -6188,7 +6202,7 @@ def test_llvm_resource_copy_rejects_late_source_directory_swap(
     native_iterdir = Path.iterdir
     swapped = False
 
-    def swapped_iterdir(directory: Path):  # type: ignore[no-untyped-def]
+    def swapped_iterdir(directory: Path) -> Iterator[Path]:  # type: ignore[no-untyped-def]
         nonlocal swapped
         if directory == original and not swapped:
             _ = original.rename(parked)
