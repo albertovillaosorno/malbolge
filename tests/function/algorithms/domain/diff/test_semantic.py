@@ -1229,12 +1229,8 @@ def test_semantic_overlap_check_ignores_late_located_edit_getters(
     edit = build_semantic_plan(source, target).edits[0]
     record_type = cast("type[object]", vars(semantic_module)["_LocatedEdit"])
     constructor = cast("Callable[..., object]", record_type)
-    first = constructor(
-        edit=edit, unit_start=0, unit_end=2, raw_start=0, raw_end=4
-    )
-    second = constructor(
-        edit=edit, unit_start=1, unit_end=3, raw_start=2, raw_end=5
-    )
+    first = constructor(edit=edit, unit_bounds=(0, 2), raw_bounds=(0, 4))
+    second = constructor(edit=edit, unit_bounds=(1, 3), raw_bounds=(2, 5))
     original = record_type.__getattribute__
     calls = 0
 
@@ -1527,6 +1523,19 @@ def test_semantic_transient_constructors_pin_original_slots(
             "context_units": 2,
         },
     }
+    original = records[name]
+    arguments = original.copy()
+    if name == "_LocatedEdit":
+        arguments = {
+            "edit": original["edit"],
+            "unit_bounds": (original["unit_start"], original["unit_end"]),
+            "raw_bounds": (original["raw_start"], original["raw_end"]),
+        }
+    elif name in {"_EditRange", "_Region"}:
+        arguments = {
+            "source_bounds": (original["source_start"], original["source_end"]),
+            "target_bounds": (original["target_start"], original["target_end"]),
+        }
     owner = cast("type[object]", vars(semantic_module)[name])
     slot = cast("MemberDescriptorType", owner.__dict__[field])
     intercepted: list[object] = []
@@ -1541,7 +1550,7 @@ def test_semantic_transient_constructors_pin_original_slots(
 
     with monkeypatch.context() as patched:
         patched.setattr(owner, field, property(read_original, forged_setter))
-        observed = cast("Callable[..., object]", owner)(**records[name])
+        observed = cast("Callable[..., object]", owner)(**arguments)
     assert not intercepted, (
         "late transient setter redirected authoring evidence"
     )

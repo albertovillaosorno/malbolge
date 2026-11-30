@@ -406,17 +406,15 @@ class _LocatedEdit:
     def __init__(
         self,
         edit: SemanticEdit,
-        unit_start: int,
-        unit_end: int,
-        raw_start: int,
-        raw_end: int,
+        unit_bounds: tuple[int, int],
+        raw_bounds: tuple[int, int],
     ) -> None:
         """Preserve computed evidence against late class setters."""
         _LOCATED_EDIT_SLOT.__set__(self, edit)
-        _LOCATED_UNIT_START_SLOT.__set__(self, unit_start)
-        _LOCATED_UNIT_END_SLOT.__set__(self, unit_end)
-        _LOCATED_RAW_START_SLOT.__set__(self, raw_start)
-        _LOCATED_RAW_END_SLOT.__set__(self, raw_end)
+        _LOCATED_UNIT_START_SLOT.__set__(self, unit_bounds[0])
+        _LOCATED_UNIT_END_SLOT.__set__(self, unit_bounds[1])
+        _LOCATED_RAW_START_SLOT.__set__(self, raw_bounds[0])
+        _LOCATED_RAW_END_SLOT.__set__(self, raw_bounds[1])
 
 
 # Placement must keep its computed bounds after host callbacks replace class
@@ -517,16 +515,14 @@ class _EditRange:
 
     def __init__(
         self,
-        source_start: int,
-        source_end: int,
-        target_start: int,
-        target_end: int,
+        source_bounds: tuple[int, int],
+        target_bounds: tuple[int, int],
     ) -> None:
         """Preserve computed evidence against late class setters."""
-        _EDIT_RANGE_SLOTS[0].__set__(self, source_start)
-        _EDIT_RANGE_SLOTS[1].__set__(self, source_end)
-        _EDIT_RANGE_SLOTS[2].__set__(self, target_start)
-        _EDIT_RANGE_SLOTS[3].__set__(self, target_end)
+        _EDIT_RANGE_SLOTS[0].__set__(self, source_bounds[0])
+        _EDIT_RANGE_SLOTS[1].__set__(self, source_bounds[1])
+        _EDIT_RANGE_SLOTS[2].__set__(self, target_bounds[0])
+        _EDIT_RANGE_SLOTS[3].__set__(self, target_bounds[1])
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -553,16 +549,14 @@ class _Region:
 
     def __init__(
         self,
-        source_start: int,
-        source_end: int,
-        target_start: int,
-        target_end: int,
+        source_bounds: tuple[int, int],
+        target_bounds: tuple[int, int],
     ) -> None:
         """Preserve computed evidence against late class setters."""
-        _REGION_SLOTS[0].__set__(self, source_start)
-        _REGION_SLOTS[1].__set__(self, source_end)
-        _REGION_SLOTS[2].__set__(self, target_start)
-        _REGION_SLOTS[3].__set__(self, target_end)
+        _REGION_SLOTS[0].__set__(self, source_bounds[0])
+        _REGION_SLOTS[1].__set__(self, source_bounds[1])
+        _REGION_SLOTS[2].__set__(self, target_bounds[0])
+        _REGION_SLOTS[3].__set__(self, target_bounds[1])
 
 
 @dataclass(frozen=True, slots=True, init=False)
@@ -577,6 +571,7 @@ class _SemanticBuildContext:
         source_digests: tuple[bytes, ...],
         target_digests: tuple[bytes, ...],
         target: MappedView,
+        *,
         context_units: int,
     ) -> None:
         """Preserve computed evidence against late class setters."""
@@ -730,11 +725,16 @@ def _new_build_context(
     source_digests: tuple[bytes, ...],
     target_digests: tuple[bytes, ...],
     target: MappedView,
+    *,
     context_units: int,
 ) -> _SemanticBuildContext:
     context = _NATIVE_OBJECT_NEW(_SemanticBuildContext)
     _SEMANTIC_BUILD_CONTEXT_INIT(
-        context, source_digests, target_digests, target, context_units
+        context,
+        source_digests,
+        target_digests,
+        target,
+        context_units=context_units,
     )
     return context
 
@@ -1018,43 +1018,33 @@ def _suffix_block(region: _Region, length: int) -> _MatchBlock | None:
 def _core_region(region: _Region, prefix: int, suffix: int) -> _Region:
     source_start, source_end, target_start, target_end = _region_fields(region)
     return _Region(
-        source_start=source_start + prefix,
-        source_end=source_end - suffix,
-        target_start=target_start + prefix,
-        target_end=target_end - suffix,
+        source_bounds=(source_start + prefix, source_end - suffix),
+        target_bounds=(target_start + prefix, target_end - suffix),
     )
+
+
+def _gap_region(start: tuple[int, int], end: tuple[int, int]) -> _Region:
+    return _Region((start[0], end[0]), (start[1], end[1]))
 
 
 def _anchored_core_blocks(
     context: _MatchContext,
     region: _Region,
 ) -> list[_MatchBlock]:
-    source_start, source_end, target_start, target_end = _region_fields(region)
+    bounds = _region_fields(region)
     width, anchors = _anchor_pairs(context, region)
     if not anchors:
         return []
     blocks: list[_MatchBlock] = []
-    previous_source = source_start
-    previous_target = target_start
+    previous = (bounds[0], bounds[2])
     for anchor in anchors:
-        anchor_source, anchor_target = _anchor_fields(anchor)
-        gap = _Region(
-            previous_source,
-            anchor_source,
-            previous_target,
-            anchor_target,
-        )
-        blocks.extend(_region_blocks(context, gap))
-        blocks.append(_MatchBlock(anchor_source, anchor_target, width))
-        previous_source = anchor_source + width
-        previous_target = anchor_target + width
-    trailing = _Region(
-        previous_source,
-        source_end,
-        previous_target,
-        target_end,
+        offsets = _anchor_fields(anchor)
+        blocks.extend(_region_blocks(context, _gap_region(previous, offsets)))
+        blocks.append(_MatchBlock(offsets[0], offsets[1], width))
+        previous = (offsets[0] + width, offsets[1] + width)
+    blocks.extend(
+        _region_blocks(context, _gap_region(previous, (bounds[1], bounds[3])))
     )
-    blocks.extend(_region_blocks(context, trailing))
     return blocks
 
 
@@ -1062,14 +1052,8 @@ def _region_blocks(
     context: _MatchContext,
     region: _Region,
 ) -> list[_MatchBlock]:
-    source_start, source_end, target_start, target_end = _region_fields(region)
     prefix = _common_prefix_length(context, region)
-    after_prefix = _Region(
-        source_start + prefix,
-        source_end,
-        target_start + prefix,
-        target_end,
-    )
+    after_prefix = _core_region(region, prefix, _ZERO)
     suffix = _common_suffix_length(context, after_prefix)
     core = _core_region(region, prefix, suffix)
     blocks: list[_MatchBlock] = []
@@ -1088,7 +1072,7 @@ def _matching_blocks(
     target: tuple[bytes, ...],
 ) -> tuple[_MatchBlock, ...]:
     context = _MatchContext(source=source, target=target)
-    region = _Region(_ZERO, _NATIVE_LEN(source), _ZERO, _NATIVE_LEN(target))
+    region = _Region((_ZERO, _NATIVE_LEN(source)), (_ZERO, _NATIVE_LEN(target)))
     return _NATIVE_TUPLE(_region_blocks(context, region))
 
 
@@ -1105,7 +1089,8 @@ def _edit_ranges(
         if has_gap:
             edits.append(
                 _EditRange(
-                    source_cursor, source_start, target_cursor, target_start
+                    (source_cursor, source_start),
+                    (target_cursor, target_start),
                 )
             )
         source_cursor = source_start + length
@@ -1115,10 +1100,8 @@ def _edit_ranges(
     ):
         edits.append(
             _EditRange(
-                source_cursor,
-                _NATIVE_LEN(source),
-                target_cursor,
-                _NATIVE_LEN(target),
+                (source_cursor, _NATIVE_LEN(source)),
+                (target_cursor, _NATIVE_LEN(target)),
             )
         )
     return _NATIVE_TUPLE(edits)
@@ -1292,10 +1275,8 @@ def _locate_edits(
         located.append(
             _LocatedEdit(
                 edit=edit,
-                unit_start=unit_start,
-                unit_end=unit_end,
-                raw_start=raw_start,
-                raw_end=raw_end,
+                unit_bounds=(unit_start, unit_end),
+                raw_bounds=(raw_start, raw_end),
             )
         )
     ordered = _NATIVE_TUPLE(
