@@ -41,6 +41,10 @@ from tests.test_induction_static_for_c_pipeline import FRONTEND
 from tests.test_induction_static_for_c_pipeline import LAYOUT
 from tests.test_induction_static_for_c_pipeline import ROOT
 from tests.test_induction_static_for_c_pipeline import VM
+from tests.test_static_for_break_c_pipeline import EOF_ORACLE_INPUTS
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+
+RUN_GUEST = descending.DescendingStaticForCPipelineTests.run_guest
 
 
 def program(
@@ -79,8 +83,9 @@ def oracle(
     """Independently model C control, preserving ordered guest byte reads."""
     emitted = bytearray()
     read = 0
+    source = iter(data)
     for i in values:
-        current = data[read]
+        current = next(source, 255)
         read += 1
         if i == first:
             emitted.extend((current, current))
@@ -88,9 +93,9 @@ def oracle(
         if i == last:
             break
         emitted.append(current)
-        emitted.append(data[read])
+        emitted.append(next(source, 255))
         read += 1
-    emitted.append(data[read])
+    emitted.append(next(source, 255))
     return bytes(emitted), read + 1
 
 
@@ -143,12 +148,20 @@ class AssignedStepStaticForCPipelineTests(unittest.TestCase):
                             path, target
                         )
                     )
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    expected_outputs = {
+                        data: oracle(trips, first, last, data)[0]
+                        for data in (*EOF_ORACLE_INPUTS, *streams)
+                    }
+                    if not guest_or_explicit_eof_refusal(
+                        self,
+                        compiled,
+                        target,
+                        expected_outputs=expected_outputs,
+                    ):
+                        continue
                     for data in streams:
                         expected, reads = oracle(trips, first, last, data)
-                        vm = descending.DescendingStaticForCPipelineTests.run_guest(
-                            target, data
-                        )
+                        vm = RUN_GUEST(target, data)
                         self.assertEqual(vm.returncode, 0, vm.stderr)
                         self.assertEqual(vm.stdout, expected)
                         self.assertEqual(
@@ -180,14 +193,20 @@ class AssignedStepStaticForCPipelineTests(unittest.TestCase):
             compiled = descending.DescendingStaticForCPipelineTests.compile(
                 path, target
             )
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42, 11, 127)),
                 hashlib.shake_256(b"shadowed-assigned-induction").digest(7),
+            )
+            expected_outputs = {
+                data: data[:7].ljust(7, b"\xff")
+                for data in (*EOF_ORACLE_INPUTS, *streams)
+            }
+            if not guest_or_explicit_eof_refusal(
+                self, compiled, target, expected_outputs=expected_outputs
             ):
-                guest = descending.DescendingStaticForCPipelineTests.run_guest(
-                    target, data
-                )
+                return
+            for data in streams:
+                guest = RUN_GUEST(target, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 self.assertEqual(guest.stdout, data)
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:15\n")

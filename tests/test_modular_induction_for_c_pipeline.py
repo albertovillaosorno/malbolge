@@ -34,6 +34,8 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
+from typing import cast as type_cast
+from typing import override
 import unittest
 
 from tests import test_descending_static_for_c_pipeline as descending
@@ -42,6 +44,8 @@ from tests.test_induction_static_for_c_pipeline import FRONTEND
 from tests.test_induction_static_for_c_pipeline import LAYOUT
 from tests.test_induction_static_for_c_pipeline import ROOT
 from tests.test_induction_static_for_c_pipeline import VM
+from tests.test_static_for_break_c_pipeline import EOF_ORACLE_INPUTS
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 Pred = Callable[[int], bool]
 
@@ -72,24 +76,25 @@ def oracle(first: Pred, second: Pred, data: bytes) -> tuple[bytes, int]:
     """Execute the independent finite C control model, not adapter IR."""
     output = bytearray()
     reads = 0
+    source = iter(data)
     for i in range(12, 7, -1):
-        current = data[reads]
+        current = next(source, 255)
         reads += 1
         if first(i):
             output.extend((current, current))
             continue
         if second(i):
             break
-        output.append(current)
-        output.append(data[reads])
+        output.extend((current, next(source, 255)))
         reads += 1
-    output.append(data[reads])
+    output.append(next(source, 255))
     return bytes(output), reads + 1
 
 
 class ModularInductionForCPipelineTests(unittest.TestCase):
     """Run whole source C programs in the normative guest interpreter."""
 
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C/JSON/target/VM tooling required")
@@ -149,20 +154,31 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(case=index):
                     source = root / f"mod-{index}.c"
                     target = source.with_suffix(".malbolge")
-                    source.write_text(program(first, second), encoding="utf-8")
+                    _ = source.write_text(
+                        program(first, second), encoding="utf-8"
+                    )
                     compiled = (
                         descending.DescendingStaticForCPipelineTests.compile(
                             source, target
                         )
                     )
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    expected_outputs = {
+                        data: oracle(first_oracle, second_oracle, data)[0]
+                        for data in (*EOF_ORACLE_INPUTS, *streams)
+                    }
+                    if not guest_or_explicit_eof_refusal(
+                        self,
+                        compiled,
+                        target,
+                        expected_outputs=expected_outputs,
+                    ):
+                        continue
                     for data in streams:
                         expected, reads = oracle(
                             first_oracle, second_oracle, data
                         )
-                        guest = descending.DescendingStaticForCPipelineTests.run_guest(
-                            target, data
-                        )
+                        suite = descending.DescendingStaticForCPipelineTests
+                        guest = suite.run_guest(target, data)
                         self.assertEqual(guest.returncode, 0, guest.stderr)
                         self.assertEqual(guest.stdout, expected)
                         self.assertEqual(
@@ -181,23 +197,32 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source = root / "zero-trip.c"
             target = source.with_suffix(".malbolge")
-            source.write_text(
+            _ = source.write_text(
                 program().replace("i >= 8", "i > 12"), encoding="utf-8"
             )
             compiled = descending.DescendingStaticForCPipelineTests.compile(
                 source, target
             )
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (bytes((0, 255)), bytes((128, 1))):
-                guest = descending.DescendingStaticForCPipelineTests.run_guest(
-                    target, data
-                )
-                self.assertEqual(guest.returncode, 0, guest.stderr)
-                self.assertEqual(guest.stdout, data[:1])
-                self.assertEqual(guest.stderr, b"malbolge-steps-v1:3\n")
+            streams = (bytes((0, 255)), bytes((128, 1)))
+            expected_outputs = {
+                data: data[:1] or b"\xff"
+                for data in (*EOF_ORACLE_INPUTS, *streams)
+            }
+            if guest_or_explicit_eof_refusal(
+                self, compiled, target, expected_outputs=expected_outputs
+            ):
+                for data in streams:
+                    guest = (
+                        descending.DescendingStaticForCPipelineTests.run_guest(
+                            target, data
+                        )
+                    )
+                    self.assertEqual(guest.returncode, 0, guest.stderr)
+                    self.assertEqual(guest.stdout, data[:1])
+                    self.assertEqual(guest.stderr, b"malbolge-steps-v1:3\n")
             invalid = root / "dead-unsupported.c"
             invalid_target = invalid.with_suffix(".malbolge")
-            invalid.write_text(
+            _ = invalid.write_text(
                 program(first="current % 2 == 0").replace("i >= 8", "i > 12"),
                 encoding="utf-8",
             )
@@ -231,15 +256,23 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "nested.c"
             target = source.with_suffix(".malbolge")
-            source.write_text(source_text, encoding="utf-8")
+            _ = source.write_text(source_text, encoding="utf-8")
             compiled = descending.DescendingStaticForCPipelineTests.compile(
                 source, target
             )
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42, 9, 27, 45, 200)),
                 hashlib.shake_256(b"modulo-shadowed").digest(9),
+            )
+            expected_outputs = {
+                data: data[:9].ljust(9, b"\xff")
+                for data in (*EOF_ORACLE_INPUTS, *streams)
+            }
+            if not guest_or_explicit_eof_refusal(
+                self, compiled, target, expected_outputs=expected_outputs
             ):
+                return
+            for data in streams:
                 guest = descending.DescendingStaticForCPipelineTests.run_guest(
                     target, data
                 )
@@ -271,7 +304,7 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(directory) / f"invalid-{index}.c"
                     target = source.with_suffix(".malbolge")
-                    source.write_text(text, encoding="utf-8")
+                    _ = source.write_text(text, encoding="utf-8")
                     result = (
                         descending.DescendingStaticForCPipelineTests.compile(
                             source, target
@@ -285,11 +318,11 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source = root / "original.c"
-            source.write_text(program(), encoding="utf-8")
+            _ = source.write_text(program(), encoding="utf-8")
             original = descending.DescendingStaticForCPipelineTests.normalized(
                 source
             )
-            nodes = original["nodes"]
+            nodes = type_cast("list[dict[str, object]]", original["nodes"])
             remainder = next(n for n in nodes if n.get("operation") == "%")
             comparison = next(
                 n for n in nodes if n["id"] == remainder["parent"]
@@ -325,12 +358,16 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in type_cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     nested = node
                     parts = field.split(".")
                     for part in parts[:-1]:
-                        nested = nested[part]
+                        nested = type_cast("dict[str, object]", nested[part])
                     nested[parts[-1]] = value
                     target = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -352,4 +389,4 @@ class ModularInductionForCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

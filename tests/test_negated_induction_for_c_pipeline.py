@@ -33,10 +33,19 @@ from pathlib import Path
 import random
 import subprocess
 import tempfile
+from typing import TYPE_CHECKING
+from typing import cast as type_cast
+from typing import override
 import unittest
 
 from tests import test_induction_static_for_c_pipeline as helpers
 from tests.test_compound_induction_for_c_pipeline import program
+from tests.test_induction_truth_for_c_pipeline import truth_oracle
+from tests.test_static_for_break_c_pipeline import EOF_ORACLE_INPUTS
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ADAPTER = helpers.ADAPTER
 FRONTEND = helpers.FRONTEND
@@ -46,6 +55,7 @@ VM = helpers.VM
 
 
 class NegatedInductionForCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler and guest VM are required")
@@ -67,16 +77,24 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source = root / "whole.c"
             target = root / "whole.malbolge"
-            source.write_text(
+            _ = source.write_text(
                 program("!(i == 1 || (i >= 3 && i < 4))"),
                 encoding="utf-8",
             )
             result = self.compile(source, target)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42, 9, 27)),
                 bytes((92, 18, 45, 202, 213, 77, 19)),
+            )
+            expected_outputs = {
+                data: truth_oracle(4, data, lambda i: i not in {1, 3})[0]
+                for data in (*EOF_ORACLE_INPUTS, *streams)
+            }
+            if not guest_or_explicit_eof_refusal(
+                self, result, target, expected_outputs=expected_outputs
             ):
+                return
+            for data in streams:
                 expected = bytes((
                     data[0],
                     data[0],
@@ -92,7 +110,7 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:14\n")
 
     def test_seeded_grouping_matrix_matches_guest_oracle(self) -> None:
-        cases = (
+        cases: tuple[tuple[str, str, int, Callable[[int], bool]], ...] = (
             ("double", "!!(i < 3)", 4, lambda i: i < 3),
             (
                 "grouped",
@@ -115,33 +133,30 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(label=label):
                     source = root / f"{label}.c"
                     target = root / f"{label}.malbolge"
-                    source.write_text(
+                    _ = source.write_text(
                         program(expression, bound), encoding="utf-8"
                     )
                     compiled = self.compile(source, target)
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
-                    for data in (
+                    streams = (
                         bytes((0, 255, 128, 1, 42, 9, 27, 45, 103)),
                         bytes(rng.randrange(256) for _ in range(16)),
+                    )
+                    expected_outputs = {
+                        data: truth_oracle(bound, data, selected)[0]
+                        for data in (*EOF_ORACLE_INPUTS, *streams)
+                    }
+                    if not guest_or_explicit_eof_refusal(
+                        self,
+                        compiled,
+                        target,
+                        expected_outputs=expected_outputs,
                     ):
-                        cursor = 0
-                        output = bytearray()
-                        for i in range(bound):
-                            current = data[cursor]
-                            cursor += 1
-                            if selected(i):
-                                output.extend((current, current))
-                                continue
-                            if i == 3:
-                                break
-                            output.append(current)
-                            output.append(data[cursor])
-                            cursor += 1
-                        output.append(data[cursor])
-                        cursor += 1
+                        continue
+                    for data in streams:
+                        output, cursor = truth_oracle(bound, data, selected)
                         guest = self.vm(target, data)
                         self.assertEqual(guest.returncode, 0, guest.stderr)
-                        self.assertEqual(guest.stdout, bytes(output))
+                        self.assertEqual(guest.stdout, output)
                         self.assertEqual(
                             guest.stderr,
                             (
@@ -168,7 +183,7 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"negative-{index}.c"
                     target = root / f"negative-{index}.malbolge"
-                    path.write_text(variant, encoding="utf-8")
+                    _ = path.write_text(variant, encoding="utf-8")
                     self.assertNotEqual(
                         self.compile(path, target).returncode, 0
                     )
@@ -178,12 +193,12 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "whole.c"
-            path.write_text(
+            _ = path.write_text(
                 program("!(i == 1 || (i >= 3 && i < 4))"),
                 encoding="utf-8",
             )
             normalized = self.normalized(path)
-            nodes = normalized["nodes"]
+            nodes = type_cast("list[dict[str, object]]", normalized["nodes"])
             unary = next(n for n in nodes if n.get("operation") == "!")
             outer = next(n for n in nodes if n["parent"] == unary["id"])
             logical = next(n for n in nodes if n["parent"] == outer["id"])
@@ -219,12 +234,16 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in type_cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     leaf = node
                     parts = field.split(".")
                     for key in parts[:-1]:
-                        leaf = leaf[key]
+                        leaf = type_cast("dict[str, object]", leaf[key])
                     leaf[parts[-1]] = value
                     target = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -246,4 +265,4 @@ class NegatedInductionForCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

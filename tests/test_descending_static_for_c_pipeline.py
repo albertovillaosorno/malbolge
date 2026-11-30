@@ -35,6 +35,8 @@ import subprocess as sp
 import sys
 import tempfile
 from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 import unittest
 
 from tests.test_induction_static_for_c_pipeline import ADAPTER
@@ -45,6 +47,8 @@ from tests.test_induction_static_for_c_pipeline import LAYOUT
 from tests.test_induction_static_for_c_pipeline import RESOURCE
 from tests.test_induction_static_for_c_pipeline import ROOT
 from tests.test_induction_static_for_c_pipeline import VM
+from tests.test_static_for_break_c_pipeline import EOF_ORACLE_INPUTS
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 if TYPE_CHECKING:
     from subprocess import CompletedProcess
@@ -80,18 +84,19 @@ def oracle(
     """Simulate C control independently of the Clang projection."""
     emitted = bytearray()
     reads = 0
+    source = iter(data)
     for i in range(start, bound - int(operator == ">="), -1):
-        current = data[reads]
+        current = next(source, 255)
         reads += 1
-        if i in (3, 2):
+        if i in {3, 2}:
             emitted.extend((current, current))
             continue
         if i == 1:
             break
         emitted.append(current)
-        emitted.append(data[reads])
+        emitted.append(next(source, 255))
         reads += 1
-    emitted.append(data[reads])
+    emitted.append(next(source, 255))
     return bytes(emitted), reads + 1
 
 
@@ -114,6 +119,7 @@ def nested_program() -> str:
 class DescendingStaticForCPipelineTests(unittest.TestCase):
     """Check whole-program compiler and VM output, plus trust refusal."""
 
+    @override
     def setUp(self) -> None:
         """Require pinned source frontend, adapter, backend and guest VM."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -168,7 +174,7 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
             timeout=20,
         )
         assert result.returncode == 0, result.stderr
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
     def test_reverse_unit_step_spellings(self) -> None:
         """Exercise both bounds and each canonical unit decrement spelling."""
@@ -193,7 +199,7 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
     def assert_reverse_parity(
         self, cases: tuple[tuple[int, str, int, str], ...]
     ) -> None:
-        """Compile each C program and compare two binary guest oracles."""
+        """Compare native and guest byte oracles or require explicit refusal."""
         streams = (
             bytes((0, 255, 128, 1, 42, 9, 27, 45, 200, 7, 3, 99)),
             hashlib.shake_256(b"descending-seed-0xdec1").digest(12),
@@ -204,11 +210,18 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(case=index):
                     path = root / f"source-{index}.c"
                     target = path.with_suffix(".malbolge")
-                    path.write_text(
+                    _ = path.write_text(
                         program(start, operator, bound, step), encoding="utf-8"
                     )
                     result = self.compile(path, target)
-                    self.assertEqual(result.returncode, 0, result.stderr)
+                    expected_outputs = {
+                        data: oracle(start, operator, bound, data)[0]
+                        for data in (*EOF_ORACLE_INPUTS, *streams)
+                    }
+                    if not guest_or_explicit_eof_refusal(
+                        self, result, target, expected_outputs=expected_outputs
+                    ):
+                        continue
                     for stream in streams:
                         expected, reads = oracle(start, operator, bound, stream)
                         guest = self.run_guest(target, stream)
@@ -227,13 +240,21 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             path = Path(directory) / "nested.c"
             target = path.with_suffix(".malbolge")
-            path.write_text(nested_program(), encoding="utf-8")
+            _ = path.write_text(nested_program(), encoding="utf-8")
             result = self.compile(path, target)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 2, 128, 1, 42, 9)),
                 hashlib.shake_256(b"mixed-reverse").digest(7),
+            )
+            expected_outputs = {
+                data: data[:7].ljust(7, b"\xff")
+                for data in (*EOF_ORACLE_INPUTS, *streams)
+            }
+            if not guest_or_explicit_eof_refusal(
+                self, result, target, expected_outputs=expected_outputs
             ):
+                return
+            for data in streams:
                 guest = self.run_guest(target, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 self.assertEqual(guest.stdout, data)
@@ -247,12 +268,24 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"empty-reverse-{index}.c"
                     target = path.with_suffix(".malbolge")
-                    path.write_text(
-                        program(start=4, operator=operator, bound=bound)
+                    _ = path.write_text(
+                        program(start=4, operator=operator, bound=bound),
+                        encoding="utf-8",
                     )
                     compiled = self.compile(path, target)
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
-                    for data in (bytes((0, 255)), bytes((128, 1))):
+                    streams = (bytes((0, 255)), bytes((128, 1)))
+                    expected_outputs = {
+                        data: data[:1].ljust(1, b"\xff")
+                        for data in (*EOF_ORACLE_INPUTS, *streams)
+                    }
+                    if not guest_or_explicit_eof_refusal(
+                        self,
+                        compiled,
+                        target,
+                        expected_outputs=expected_outputs,
+                    ):
+                        continue
+                    for data in streams:
                         guest = self.run_guest(target, data)
                         self.assertEqual(guest.returncode, 0, guest.stderr)
                         self.assertEqual(guest.stdout, data[:1])
@@ -279,7 +312,7 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"unsupported-{index}.c"
                     target = path.with_suffix(".malbolge")
-                    path.write_text(source, encoding="utf-8")
+                    _ = path.write_text(source, encoding="utf-8")
                     self.assertNotEqual(
                         self.compile(path, target).returncode, 0
                     )
@@ -290,9 +323,9 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source = root / "source.c"
-            source.write_text(program(), encoding="utf-8")
+            _ = source.write_text(program(), encoding="utf-8")
             original = self.normalized(source)
-            nodes = original["nodes"]
+            nodes = cast("list[dict[str, object]]", original["nodes"])
             loop = next(n for n in nodes if n["kind"] == "for-statement")
             condition = next(
                 n
@@ -328,12 +361,16 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     location = node
                     keys = field.split(".")
                     for key in keys[:-1]:
-                        location = location[key]
+                        location = cast("dict[str, object]", location[key])
                     location[keys[-1]] = value
                     target = root / f"forged-{index}.malbolge"
                     result = sp.run(
@@ -355,4 +392,4 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

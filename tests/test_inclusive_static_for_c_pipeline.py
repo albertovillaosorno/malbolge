@@ -47,6 +47,8 @@ from tests.test_induction_static_for_c_pipeline import LAYOUT
 from tests.test_induction_static_for_c_pipeline import RESOURCE
 from tests.test_induction_static_for_c_pipeline import ROOT
 from tests.test_induction_static_for_c_pipeline import VM
+from tests.test_static_for_break_c_pipeline import EOF_ORACLE_INPUTS
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 if TYPE_CHECKING:
     from subprocess import CompletedProcess
@@ -104,7 +106,7 @@ def oracle(
     outputs = bytearray()
     reads = 0
     for counter in range(start, bound + int(operator == INCLUSIVE_OPERATOR)):
-        current = data[reads]
+        current = data[reads] if reads < len(data) else 255
         reads += 1
         if counter in DOUBLE_OUTPUT_TRIPS:
             outputs.extend((current, current))
@@ -112,9 +114,9 @@ def oracle(
         if counter == BREAK_TRIP:
             break
         outputs.append(current)
-        outputs.append(data[reads])
+        outputs.append(data[reads] if reads < len(data) else 255)
         reads += 1
-    outputs.append(data[reads])
+    outputs.append(data[reads] if reads < len(data) else 255)
     return bytes(outputs), reads + 1
 
 
@@ -261,7 +263,17 @@ class InclusiveStaticForCPipelineTests(unittest.TestCase):
                     program(start, operator, bound), encoding="utf-8"
                 )
                 result = self.compile(path, target)
-                assert result.returncode == 0, result.stderr
+                expected_outputs = {
+                    stream: oracle(start, operator, bound, data=stream)[0]
+                    for stream in (*EOF_ORACLE_INPUTS, *streams)
+                }
+                if not guest_or_explicit_eof_refusal(
+                    self,
+                    result,
+                    target,
+                    expected_outputs=expected_outputs,
+                ):
+                    continue
                 for stream in streams:
                     expected, reads = oracle(
                         start, operator, bound, data=stream

@@ -34,6 +34,8 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast as type_cast
+from typing import override
 import unittest
 
 from tests.test_induction_static_for_c_pipeline import ADAPTER
@@ -44,6 +46,8 @@ from tests.test_induction_static_for_c_pipeline import LAYOUT
 from tests.test_induction_static_for_c_pipeline import RESOURCE
 from tests.test_induction_static_for_c_pipeline import ROOT
 from tests.test_induction_static_for_c_pipeline import VM
+from tests.test_static_for_break_c_pipeline import EOF_ORACLE_INPUTS
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
 
 
 def program(predicate: str = "i >= 1 && i < 3", bound: int = 4) -> str:
@@ -70,12 +74,13 @@ def program(predicate: str = "i >= 1 && i < 3", bound: int = 4) -> str:
 def oracle(predicate: str, bound: int, data: bytes) -> tuple[bytes, int]:
     index = 0
     output = bytearray()
+    source = iter(data)
     for i in range(bound):
-        current = data[index]
+        current = next(source, 255)
         index += 1
         selected = {
             "and": 1 <= i < 3,
-            "or": i == 0 or i == 2,
+            "or": i in {0, 2},
             "nested": i < 1 or (1 <= i < 3),
             "literal": i < 3 and bool(1),
         }[predicate]
@@ -84,14 +89,14 @@ def oracle(predicate: str, bound: int, data: bytes) -> tuple[bytes, int]:
             continue
         if i == 3:
             break
-        output.append(current)
-        output.append(data[index])
+        output.extend((current, next(source, 255)))
         index += 1
-    output.append(data[index])
+    output.append(next(source, 255))
     return bytes(output), index + 1
 
 
 class CompoundInductionForCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest(
@@ -145,7 +150,7 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
         )
         if result.returncode:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return type_cast("dict[str, object]", json.loads(result.stdout))
 
     def test_compound_trip_control_matches_real_guest_vm(self) -> None:
         rng = random.Random(0xC0A7D)
@@ -161,13 +166,23 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(label=label):
                     path = root / f"{label}.c"
                     target = root / f"{label}.malbolge"
-                    path.write_text(program(predicate, bound), encoding="utf-8")
+                    _ = path.write_text(
+                        program(predicate, bound), encoding="utf-8"
+                    )
                     result = self.compile(path, target)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    for data in (
+                    streams = (
                         bytes((0, 255, 128, 1, 42, 9, 27, 45)),
                         bytes(rng.randrange(256) for _ in range(8)),
+                    )
+                    expected_outputs = {
+                        data: oracle(label.split("-")[0], bound, data)[0]
+                        for data in (*EOF_ORACLE_INPUTS, *streams)
+                    }
+                    if not guest_or_explicit_eof_refusal(
+                        self, result, target, expected_outputs=expected_outputs
                     ):
+                        continue
+                    for data in streams:
                         expected, consumed = oracle(
                             label.split("-")[0], bound, data
                         )
@@ -199,7 +214,7 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
-                    path.write_text(variant, encoding="utf-8")
+                    _ = path.write_text(variant, encoding="utf-8")
                     self.assertNotEqual(
                         self.compile(path, target).returncode, 0
                     )
@@ -209,9 +224,9 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "source.c"
-            path.write_text(program(), encoding="utf-8")
+            _ = path.write_text(program(), encoding="utf-8")
             normalized = self.normalized(path)
-            nodes = normalized["nodes"]
+            nodes = type_cast("list[dict[str, object]]", normalized["nodes"])
             logical = next(
                 node for node in nodes if node.get("operation") == "&&"
             )
@@ -245,12 +260,18 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in type_cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     field_target = node
                     parts = field.split(".")
                     for part in parts[:-1]:
-                        field_target = field_target[part]
+                        field_target = type_cast(
+                            "dict[str, object]", field_target[part]
+                        )
                     field_target[parts[-1]] = value
                     target = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -272,4 +293,4 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

@@ -33,16 +33,19 @@ import json
 from pathlib import Path
 import subprocess as sp
 import tempfile
+from typing import cast
+from typing import override
 import unittest
 
-from tests.test_descending_static_for_c_pipeline import ADAPTER
+from tests import test_static_for_break_c_pipeline as helpers
 from tests.test_descending_static_for_c_pipeline import (
     DescendingStaticForCPipelineTests,
 )
-from tests.test_descending_static_for_c_pipeline import FRONTEND
-from tests.test_descending_static_for_c_pipeline import LAYOUT
-from tests.test_descending_static_for_c_pipeline import ROOT
-from tests.test_descending_static_for_c_pipeline import VM
+from tests.test_static_for_break_c_pipeline import ADAPTER
+from tests.test_static_for_break_c_pipeline import FRONTEND
+from tests.test_static_for_break_c_pipeline import LAYOUT
+from tests.test_static_for_break_c_pipeline import ROOT
+from tests.test_static_for_break_c_pipeline import VM
 
 
 def whole_program(start: int = 0, operator: str = "<", bound: int = 0) -> str:
@@ -93,6 +96,7 @@ def nested_program() -> str:
 class ZeroTripStaticForCPipelineTests(unittest.TestCase):
     """Compare actual guest effects, never host-emulated output."""
 
+    @override
     def setUp(self) -> None:
         """Require the real frontend, adapter, layout and normative VM."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -114,11 +118,17 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"zero-{index}.c"
                     target = path.with_suffix(".malbolge")
-                    path.write_text(whole_program(start, operator, bound))
+                    _ = path.write_text(whole_program(start, operator, bound))
                     compiled = DescendingStaticForCPipelineTests.compile(
                         path, target
                     )
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    oracles = helpers.indexed_echo_oracles(
+                        (0, 1, 1, 3), streams
+                    )
+                    if not helpers.guest_or_explicit_eof_refusal(
+                        self, compiled, target, expected_outputs=oracles
+                    ):
+                        continue
                     for data in streams:
                         # i=0 writes once, i=1 twice, i=2 reads then breaks;
                         # the trailing read contributes the final byte.
@@ -135,10 +145,15 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             path = Path(directory) / "nested.c"
             target = path.with_suffix(".malbolge")
-            path.write_text(nested_program())
+            _ = path.write_text(nested_program())
             compiled = DescendingStaticForCPipelineTests.compile(path, target)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (bytes((0, 255, 128)), bytes((42, 11, 7))):
+            streams = (bytes((0, 255, 128)), bytes((42, 11, 7)))
+            oracles = helpers.indexed_echo_oracles((0, 1, 2), streams)
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, compiled, target, expected_outputs=oracles
+            ):
+                return
+            for data in streams:
                 guest = DescendingStaticForCPipelineTests.run_guest(
                     target, data
                 )
@@ -162,7 +177,7 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"unsupported-{index}.c"
                     target = path.with_suffix(".malbolge")
-                    path.write_text(source)
+                    _ = path.write_text(source)
                     result = DescendingStaticForCPipelineTests.compile(
                         path, target
                     )
@@ -174,9 +189,9 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "base.c"
-            path.write_text(whole_program())
+            _ = path.write_text(whole_program())
             original = DescendingStaticForCPipelineTests.normalized(path)
-            nodes = original["nodes"]
+            nodes = cast("list[dict[str, object]]", original["nodes"])
             dead_loop = next(n for n in nodes if n["kind"] == "for-statement")
             dead_call = next(
                 n
@@ -202,12 +217,18 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     keys = field.split(".")
                     destination = node
                     for key in keys[:-1]:
-                        destination = destination[key]
+                        destination = cast(
+                            "dict[str, object]", destination[key]
+                        )
                     destination[keys[-1]] = value
                     target = root / f"forged-{index}.malbolge"
                     result = sp.run(
@@ -229,4 +250,4 @@ class ZeroTripStaticForCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

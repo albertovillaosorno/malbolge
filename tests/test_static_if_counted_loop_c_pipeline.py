@@ -34,7 +34,11 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests import test_static_for_break_c_pipeline as helpers
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -91,6 +95,7 @@ def else_local_source(*, stale: bool = False) -> str:
 
 
 class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned Clang, adapter, layout and VM required")
@@ -142,7 +147,7 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
         )
         if result.returncode:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
     def test_selected_and_skipped_counted_loops_match_binary_guest(
         self,
@@ -160,17 +165,36 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
                     target = (
                         root / f"source-{selected}-{outer}-{inner}.malbolge"
                     )
-                    path.write_text(
+                    _ = path.write_text(
                         source(selected=selected, outer=outer, inner=inner),
                         encoding="utf-8",
                     )
                     built = self.compile(path, target)
-                    self.assertEqual(built.returncode, 0, built.stderr)
                     reads = outer * (inner + 1) + 1 if selected else 3
                     inputs = (
                         bytes((0, 255, 128, 1, 42, 3, 254) * reads)[:reads],
                         bytes(rng.randrange(256) for _ in range(reads)),
                     )
+                    positions: list[int] = []
+                    cursor = 0
+                    if selected:
+                        for _ in range(outer):
+                            for _ in range(inner):
+                                positions.extend((cursor, cursor))
+                                cursor += 1
+                            positions.append(cursor)
+                            cursor += 1
+                    else:
+                        positions.extend((0, 1))
+                        cursor = 2
+                    positions.append(cursor)
+                    oracles = helpers.indexed_echo_oracles(
+                        tuple(positions), inputs
+                    )
+                    if not helpers.guest_or_explicit_eof_refusal(
+                        self, built, target, expected_outputs=oracles
+                    ):
+                        continue
                     for data in inputs:
                         with self.subTest(data=data):
                             result = self.vm(target, data)
@@ -204,21 +228,33 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "else-loop.c"
             target = root / "else-loop.malbolge"
-            path.write_text(else_local_source(), encoding="utf-8")
+            _ = path.write_text(else_local_source(), encoding="utf-8")
             built = self.compile(path, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
-            for data in (bytes((77, 0, 255, 128)), bytes((1, 42, 3, 254))):
-                with self.subTest(data=data):
-                    result = self.vm(target, data)
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(
-                        result.stdout,
-                        bytes((data[1], data[1], data[2], data[2], data[3])),
-                    )
-                    self.assertEqual(result.stderr, b"malbolge-steps-v1:10\n")
+            streams = (bytes((77, 0, 255, 128)), bytes((1, 42, 3, 254)))
+            oracles = helpers.indexed_echo_oracles((1, 1, 2, 2, 3), streams)
+            if helpers.guest_or_explicit_eof_refusal(
+                self, built, target, expected_outputs=oracles
+            ):
+                for data in streams:
+                    with self.subTest(data=data):
+                        result = self.vm(target, data)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(
+                            result.stdout,
+                            bytes((
+                                data[1],
+                                data[1],
+                                data[2],
+                                data[2],
+                                data[3],
+                            )),
+                        )
+                        self.assertEqual(
+                            result.stderr, b"malbolge-steps-v1:10\n"
+                        )
             stale_path = root / "stale.c"
             stale_target = root / "stale.malbolge"
-            stale_path.write_text(
+            _ = stale_path.write_text(
                 else_local_source(stale=True), encoding="utf-8"
             )
             rejected = self.compile(stale_path, stale_target)
@@ -242,7 +278,7 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"bad-{index}.c"
                     target = root / f"bad-{index}.malbolge"
-                    path.write_text(candidate, encoding="utf-8")
+                    _ = path.write_text(candidate, encoding="utf-8")
                     built = self.compile(path, target)
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(target.exists())
@@ -251,9 +287,9 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "source.c"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             original = self.normalized(path)
-            nodes = original["nodes"]
+            nodes = cast("list[dict[str, object]]", original["nodes"])
             loop = next(
                 node for node in nodes if node["kind"] == "for-statement"
             )
@@ -273,12 +309,16 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     slot = node
                     parts = field.split(".")
                     for part in parts[:-1]:
-                        slot = slot[part]
+                        slot = cast("dict[str, object]", slot[part])
                     slot[parts[-1]] = value
                     target = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -300,4 +340,4 @@ class StaticIfCountedLoopCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

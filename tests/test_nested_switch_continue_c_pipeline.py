@@ -23,7 +23,8 @@
 # - Summary:
 #   - Prove nested continue with case-local recurrence updates and real I/O.
 
-# Regression of a complete C program, not host-computed guest stdout.
+"""Regression of a complete C program, not host-computed guest stdout."""
+
 from __future__ import annotations
 
 import json

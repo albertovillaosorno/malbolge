@@ -50,7 +50,9 @@ RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 
 
-def independent_oracle(inner_limit: int = 1, idempotent: bool = False) -> bytes:
+def independent_oracle(
+    inner_limit: int = 1, *, idempotent: bool = False
+) -> bytes:
     a, b = 1, 1
     output = bytearray()
     for _ in range(12):

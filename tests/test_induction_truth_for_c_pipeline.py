@@ -29,36 +29,48 @@ from __future__ import annotations
 
 import copy
 import json
+from operator import not_
 from pathlib import Path
 import random
 import subprocess
 import tempfile
+from typing import TYPE_CHECKING
+from typing import cast
+from typing import override
 import unittest
 
 from tests import test_induction_static_for_c_pipeline as helpers
 from tests.test_compound_induction_for_c_pipeline import program
+from tests.test_static_for_break_c_pipeline import EOF_ORACLE_INPUTS
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
-def truth_oracle(bound: int, data: bytes) -> tuple[bytes, int]:
+def truth_oracle(
+    bound: int, data: bytes, predicate: Callable[[int], bool]
+) -> tuple[bytes, int]:
+    """Model each successful or exhausted C getchar before putchar."""
     output = bytearray()
     consumed = 0
+    source = iter(data)
     for i in range(bound):
-        current = data[consumed]
+        current = next(source, 255)
         consumed += 1
-        if i and i != 3:
+        if predicate(i):
             output.extend((current, current))
             continue
         if i == 3:
             break
-        output.append(current)
-        output.append(data[consumed])
+        output.extend((current, next(source, 255)))
         consumed += 1
-    output.append(data[consumed])
-    consumed += 1
-    return bytes(output), consumed
+    output.append(next(source, 255))
+    return bytes(output), consumed + 1
 
 
 class InductionTruthForCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(
             path.is_file()
@@ -83,6 +95,33 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
     def normalized(path: Path) -> dict[str, object]:
         return helpers.InductionStaticForCPipelineTests.normalized(path)
 
+    def _assert_truth_streams(
+        self,
+        source: Path,
+        target: Path,
+        plan: tuple[int, Callable[[int], bool]],
+        full_vectors: tuple[bytes, ...],
+    ) -> None:
+        bound, predicate = plan
+        vectors = (*EOF_ORACLE_INPUTS, *full_vectors)
+        expected_outputs = {
+            data: truth_oracle(bound, data, predicate)[0] for data in vectors
+        }
+        compiled = self.compile(source, target)
+        if not guest_or_explicit_eof_refusal(
+            self, compiled, target, expected_outputs=expected_outputs
+        ):
+            return
+        for data in full_vectors:
+            expected, consumed = truth_oracle(bound, data, predicate)
+            guest = self.vm(target, data)
+            self.assertEqual(guest.returncode, 0, guest.stderr)
+            self.assertEqual(guest.stdout, expected)
+            self.assertEqual(
+                guest.stderr,
+                f"malbolge-steps-v1:{consumed + len(expected) + 1}\n".encode(),
+            )
+
     def test_whole_induction_truth_program_runs_guest(self) -> None:
         with tempfile.TemporaryDirectory(
             dir=helpers.ROOT / ".temp"
@@ -90,28 +129,21 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             source = root / "truth.c"
             target = root / "truth.malbolge"
-            source.write_text(program("i && !(i == 3)"), encoding="utf-8")
-            compiled = self.compile(source, target)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
-                bytes((0, 255, 128, 1, 42, 9, 27)),
-                bytes((201, 45, 254, 0, 137, 26, 44)),
-            ):
-                expected, consumed = truth_oracle(4, data)
-                guest = self.vm(target, data)
-                self.assertEqual(guest.returncode, 0, guest.stderr)
-                self.assertEqual(guest.stdout, expected)
-                self.assertEqual(
-                    guest.stderr,
-                    (
-                        f"malbolge-steps-v1:{consumed + len(expected) + 1}\n"
-                    ).encode(),
-                )
+            _ = source.write_text(program("i && !(i == 3)"), encoding="utf-8")
+            self._assert_truth_streams(
+                source,
+                target,
+                (4, lambda i: bool(i) and i != 3),
+                (
+                    bytes((0, 255, 128, 1, 42, 9, 27)),
+                    bytes((201, 45, 254, 0, 137, 26, 44)),
+                ),
+            )
 
     def test_seeded_direct_negated_and_combined_truth(self) -> None:
-        cases = (
-            ("direct", "i", 2, lambda i: bool(i)),
-            ("negated", "!i", 4, lambda i: not i),
+        cases: tuple[tuple[str, str, int, Callable[[int], bool]], ...] = (
+            ("direct", "i", 2, bool),
+            ("negated", "!i", 4, not_),
             ("combined", "i && i < 3", 4, lambda i: 0 < i < 3),
         )
         rng = random.Random(0xCA5C4DE)
@@ -123,40 +155,18 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
                 with self.subTest(label=label):
                     source = root / f"{label}.c"
                     target = root / f"{label}.malbolge"
-                    source.write_text(
+                    _ = source.write_text(
                         program(expression, bound), encoding="utf-8"
                     )
-                    compiled = self.compile(source, target)
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
-                    for data in (
-                        bytes((0, 255, 128, 1, 42, 9, 27, 53, 160)),
-                        bytes(rng.randrange(256) for _ in range(12)),
-                    ):
-                        output = bytearray()
-                        cursor = 0
-                        for i in range(bound):
-                            current = data[cursor]
-                            cursor += 1
-                            if predicate(i):
-                                output.extend((current, current))
-                                continue
-                            if i == 3:
-                                break
-                            output.append(current)
-                            output.append(data[cursor])
-                            cursor += 1
-                        output.append(data[cursor])
-                        cursor += 1
-                        guest = self.vm(target, data)
-                        self.assertEqual(guest.returncode, 0, guest.stderr)
-                        self.assertEqual(guest.stdout, bytes(output))
-                        self.assertEqual(
-                            guest.stderr,
-                            (
-                                "malbolge-steps-v1:"
-                                f"{cursor + len(output) + 1}\n"
-                            ).encode(),
-                        )
+                    self._assert_truth_streams(
+                        source,
+                        target,
+                        (bound, predicate),
+                        (
+                            bytes((0, 255, 128, 1, 42, 9, 27, 53, 160)),
+                            bytes(rng.randrange(256) for _ in range(12)),
+                        ),
+                    )
 
     def test_guest_input_truth_and_induction_mutations_refuse(self) -> None:
         source = program("i && !(i == 3)")
@@ -178,7 +188,7 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
-                    path.write_text(text, encoding="utf-8")
+                    _ = path.write_text(text, encoding="utf-8")
                     self.assertNotEqual(
                         self.compile(path, target).returncode, 0
                     )
@@ -190,9 +200,9 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
         ) as directory:
             root = Path(directory)
             source = root / "truth.c"
-            source.write_text(program("i && !(i == 3)"), encoding="utf-8")
+            _ = source.write_text(program("i && !(i == 3)"), encoding="utf-8")
             normalized = self.normalized(source)
-            nodes = normalized["nodes"]
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             logical = next(n for n in nodes if n.get("operation") == "&&")
             scalar = next(n for n in nodes if n["parent"] == logical["id"])
             variable = next(n for n in nodes if n["parent"] == scalar["id"])
@@ -210,12 +220,18 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     target_field = node
                     parts = field.split(".")
                     for part in parts[:-1]:
-                        target_field = target_field[part]
+                        target_field = cast(
+                            "dict[str, object]", target_field[part]
+                        )
                     target_field[parts[-1]] = value
                     target = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -237,4 +253,4 @@ class InductionTruthForCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

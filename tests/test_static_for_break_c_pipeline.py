@@ -36,6 +36,7 @@ import subprocess
 import sys
 import tempfile
 from typing import cast
+from typing import override
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,6 +56,17 @@ VM = (
 )
 INCLUDE = ROOT / "src/runtime/guest-c-library/contract/include"
 RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
+EOF_ORACLE_INPUTS = (b"", b"\x00", b"\xff", b"\x00\x80")
+
+
+def indexed_echo_oracles(
+    positions: tuple[int, ...], streams: tuple[bytes, ...]
+) -> dict[bytes, bytes]:
+    """Return ordered C putchar bytes, including exhausted signed reads."""
+    return {
+        data: bytes(data[i] if i < len(data) else 255 for i in positions)
+        for data in (*EOF_ORACLE_INPUTS, *streams)
+    }
 
 
 def break_source(*, bound: int = 3, predicate: str = "1") -> str:
@@ -100,6 +112,9 @@ def guest_or_explicit_eof_refusal(
     test: unittest.TestCase,
     compiled: subprocess.CompletedProcess[bytes],
     artifact: Path,
+    *,
+    expected_outputs: dict[bytes, bytes] | None = None,
+    allow_bare_unsupported: bool = False,
 ) -> bool:
     """Require real guest publication or a typed refusal for unhandled C EOF.
 
@@ -111,16 +126,20 @@ def guest_or_explicit_eof_refusal(
     # Prove the observable EOF behavior of the *original C source* before
     # allowing any compiler success. A byte-only backend's apparent success
     # on full input streams is insufficient to publish an executable.
-    vectors = (b"", b"\x00", b"\xff", b"\x00\x80")
+    additional = expected_outputs or {}
+    vectors = tuple(dict.fromkeys((*EOF_ORACLE_INPUTS, *additional)))
     clang = ROOT / ".dependencies/llvm/22.1.8/jig-bin/clang.bin"
     env = os.environ.copy()
     env["LD_LIBRARY_PATH"] = str(ROOT / ".dependencies/llvm/22.1.8/lib")
     with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
         root = Path(directory)
         wrapper = root / "entry.c"
-        wrapper.write_text(
-            f'#include "{source.resolve()}"\n'
-            "int main(void) { stream(); return 0; }\n",
+        _ = wrapper.write_text(
+            "\n".join((
+                f'#include "{source.resolve()}"',
+                "int main(void) { stream(); return 0; }",
+                "",
+            )),
             encoding="utf-8",
         )
         expected: dict[bytes, bytes] = {}
@@ -152,6 +171,8 @@ def guest_or_explicit_eof_refusal(
                     timeout=10,
                 )
                 test.assertEqual(run.returncode, 0, run.stderr)
+                if data in additional:
+                    test.assertEqual(run.stdout, additional[data])
                 if data in expected:
                     test.assertEqual(run.stdout, expected[data])
                 else:
@@ -164,7 +185,13 @@ def guest_or_explicit_eof_refusal(
         test.assertIn(
             b"normalized frontend rejected: Unsupported", compiled.stderr
         )
-        test.assertIn(b"unlowered C", compiled.stderr)
+        if allow_bare_unsupported and b"unlowered C" not in compiled.stderr:
+            test.assertIn(
+                b"c2malbolge_json: normalized frontend rejected: Unsupported\n",
+                compiled.stderr,
+            )
+        else:
+            test.assertIn(b"unlowered C", compiled.stderr)
         test.assertNotIn(
             b"layout backend exited unsuccessfully", compiled.stderr
         )
@@ -185,6 +212,7 @@ def guest_or_explicit_eof_refusal(
 
 
 class StaticForBreakCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned Clang, adapter, layout and VM required")
@@ -236,7 +264,7 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
         )
         if result.returncode:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
     def test_selected_break_exits_first_iteration_without_skipped_reads(
         self,
@@ -252,7 +280,7 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
                 with self.subTest(count=count, predicate=predicate):
                     path = root / f"early-{count}.c"
                     target = root / f"early-{count}.malbolge"
-                    path.write_text(
+                    _ = path.write_text(
                         break_source(bound=count, predicate=predicate),
                         encoding="utf-8",
                     )
@@ -279,7 +307,7 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "skipped.c"
             target = root / "skipped.malbolge"
-            path.write_text(
+            _ = path.write_text(
                 break_source(bound=1, predicate="0"), encoding="utf-8"
             )
             result = self.compile(path, target)
@@ -304,7 +332,7 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "nested.c"
             target = root / "nested.malbolge"
-            path.write_text(nested_break_source(), encoding="utf-8")
+            _ = path.write_text(nested_break_source(), encoding="utf-8")
             result = self.compile(path, target)
             if not guest_or_explicit_eof_refusal(self, result, target):
                 return
@@ -351,7 +379,7 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
-                    path.write_text(candidate, encoding="utf-8")
+                    _ = path.write_text(candidate, encoding="utf-8")
                     result = self.compile(path, target)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
@@ -360,7 +388,7 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "source.c"
-            path.write_text(break_source(), encoding="utf-8")
+            _ = path.write_text(break_source(), encoding="utf-8")
             artifact = self.normalized(path)
             nodes = cast("list[dict[str, object]]", artifact["nodes"])
             selected = next(
@@ -388,8 +416,8 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
                     target = node
                     parts = field.split(".")
                     for part in parts[:-1]:
-                        target = cast("dict[str, object]", target)[part]
-                    cast("dict[str, object]", target)[parts[-1]] = value
+                        target = cast("dict[str, object]", target[part])
+                    target[parts[-1]] = value
                     output = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
                         [
@@ -410,4 +438,4 @@ class StaticForBreakCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

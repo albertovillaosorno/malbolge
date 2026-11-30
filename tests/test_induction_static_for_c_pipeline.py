@@ -34,10 +34,15 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import TYPE_CHECKING
 from typing import cast as type_cast
+from typing import override
 import unittest
 
 from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -124,8 +129,7 @@ def exit_oracle(bound: int, data: bytes) -> tuple[bytes, int]:
             continue
         if i == 3:
             break
-        output.append(current)
-        output.append(data[cursor])
+        output.extend((current, data[cursor]))
         cursor += 1
     output.append(data[cursor])
     cursor += 1
@@ -133,6 +137,7 @@ def exit_oracle(bound: int, data: bytes) -> tuple[bytes, int]:
 
 
 class InductionStaticForCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C frontend, compiler, layout and VM required")
@@ -184,7 +189,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
         )
         if process.returncode:
             raise AssertionError(process.stderr)
-        return json.loads(process.stdout)
+        return type_cast("dict[str, object]", json.loads(process.stdout))
 
     def test_induction_drives_selected_continue_and_later_break(self) -> None:
         rng = random.Random(0xC0FFEE)
@@ -194,7 +199,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(bound=bound):
                     path = root / f"exits-{bound}.c"
                     target = root / f"exits-{bound}.malbolge"
-                    path.write_text(exit_program(bound), encoding="utf-8")
+                    _ = path.write_text(exit_program(bound), encoding="utf-8")
                     result = self.compile(path, target)
                     if not guest_or_explicit_eof_refusal(self, result, target):
                         continue
@@ -215,7 +220,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         )
 
     def test_six_induction_comparisons_select_per_trip(self) -> None:
-        predicates = {
+        predicates: dict[str, Callable[[int], bool]] = {
             "==": lambda i: i == 2,
             "!=": lambda i: i != 2,
             "<": lambda i: i < 2,
@@ -229,7 +234,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(operation=operation):
                     path = root / f"comparison-{index}.c"
                     target = root / f"comparison-{index}.malbolge"
-                    path.write_text(
+                    _ = path.write_text(
                         comparison_program(operation), encoding="utf-8"
                     )
                     result = self.compile(path, target)
@@ -263,7 +268,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "nested.c"
             target = root / "nested.malbolge"
-            path.write_text(nested_program(), encoding="utf-8")
+            _ = path.write_text(nested_program(), encoding="utf-8")
             result = self.compile(path, target)
             if not guest_or_explicit_eof_refusal(self, result, target):
                 return
@@ -288,7 +293,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "mixed-nested.c"
             target = root / "mixed-nested.malbolge"
-            path.write_text(source, encoding="utf-8")
+            _ = path.write_text(source, encoding="utf-8")
             result = self.compile(path, target)
             if not guest_or_explicit_eof_refusal(self, result, target):
                 return
@@ -316,7 +321,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                     )
                     path = root / f"postfix-{bound}.c"
                     target = root / f"postfix-{bound}.malbolge"
-                    path.write_text(source, encoding="utf-8")
+                    _ = path.write_text(source, encoding="utf-8")
                     result = self.compile(path, target)
                     if not guest_or_explicit_eof_refusal(self, result, target):
                         continue
@@ -329,7 +334,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         for i in range(bound):
                             current = data[cursor]
                             cursor += 1
-                            if i != 0 and i != 3:
+                            if i not in {0, 3}:
                                 output.extend((current, current))
                                 continue
                             if i == 3:
@@ -354,7 +359,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "postfix.c"
-            path.write_text(
+            _ = path.write_text(
                 exit_program().replace("++i)", "i++)"), encoding="utf-8"
             )
             normalized = self.normalized(path)
@@ -391,9 +396,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         target_field = type_cast(
                             "dict[str, object]", target_field[component]
                         )
-                    type_cast("dict[str, object]", target_field)[
-                        components[-1]
-                    ] = value
+                    target_field[components[-1]] = value
                     target = root / f"forged-postfix-{index}.malbolge"
                     result = subprocess.run(
                         [
@@ -425,7 +428,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                     )
                     path = root / f"compound-{bound}.c"
                     target = root / f"compound-{bound}.malbolge"
-                    path.write_text(source, encoding="utf-8")
+                    _ = path.write_text(source, encoding="utf-8")
                     result = self.compile(path, target)
                     if not guest_or_explicit_eof_refusal(self, result, target):
                         continue
@@ -438,7 +441,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         for i in range(bound):
                             current = data[cursor]
                             cursor += 1
-                            if i != 0 and i != 3:
+                            if i not in {0, 3}:
                                 output.extend((current, current))
                                 continue
                             if i == 3:
@@ -473,13 +476,13 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(source=index):
                     path = root / f"invalid-compound-{index}.c"
                     target = root / f"invalid-compound-{index}.malbolge"
-                    path.write_text(variant, encoding="utf-8")
+                    _ = path.write_text(variant, encoding="utf-8")
                     self.assertNotEqual(
                         self.compile(path, target).returncode, 0
                     )
                     self.assertFalse(target.exists())
             path = root / "compound.c"
-            path.write_text(original, encoding="utf-8")
+            _ = path.write_text(original, encoding="utf-8")
             normalized = self.normalized(path)
             nodes = type_cast("list[dict[str, object]]", normalized["nodes"])
             increment = next(
@@ -517,9 +520,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         target_field = type_cast(
                             "dict[str, object]", target_field[component]
                         )
-                    type_cast("dict[str, object]", target_field)[
-                        components[-1]
-                    ] = value
+                    target_field[components[-1]] = value
                     target = root / f"forged-compound-{index}.malbolge"
                     result = subprocess.run(
                         [
@@ -556,7 +557,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     path = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
-                    path.write_text(variant, encoding="utf-8")
+                    _ = path.write_text(variant, encoding="utf-8")
                     self.assertNotEqual(
                         self.compile(path, target).returncode, 0
                     )
@@ -566,7 +567,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "source.c"
-            path.write_text(exit_program(), encoding="utf-8")
+            _ = path.write_text(exit_program(), encoding="utf-8")
             normalized = self.normalized(path)
             nodes = type_cast("list[dict[str, object]]", normalized["nodes"])
             predicate = next(
@@ -607,9 +608,7 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
                         target_field = type_cast(
                             "dict[str, object]", target_field[component]
                         )
-                    type_cast("dict[str, object]", target_field)[
-                        path_components[-1]
-                    ] = value
+                    target_field[path_components[-1]] = value
                     target = root / f"forged-{index}.malbolge"
                     result = subprocess.run(
                         [
@@ -630,4 +629,4 @@ class InductionStaticForCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()
