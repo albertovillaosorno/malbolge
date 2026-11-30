@@ -33,16 +33,26 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import operator as comparison
 from pathlib import Path
 from random import Random
 import subprocess
 import sys
 import tempfile
+from typing import TYPE_CHECKING
+from typing import TypedDict
 from typing import cast
 import unittest
 
+from tests import test_skipped_ternary_logical_c_pipeline as cast_oracle
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
 ROOT = Path(__file__).resolve().parents[1]
+C_ACCEPTED = ROOT / "tests/compiler/c-frontend/accepted"
 SOURCE = ROOT / "tests/compiler/c-frontend/accepted/conditional_fibonacci.c"
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 FRONTEND = (
@@ -57,10 +67,7 @@ EXPECTED = bytes.fromhex("02595f08574f226d0390b323")
 LOOP_OUTPUT = (
     ROOT / "tests/compiler/c-frontend/accepted/local_loop_branch_output.c"
 )
-MASKED_FIBONACCI = (
-    ROOT / "tests/compiler/c-frontend/accepted/"
-    "local_masked_fibonacci_branch_stream.c"
-)
+MASKED_FIBONACCI = C_ACCEPTED / "local_masked_fibonacci_branch_stream.c"
 LOCAL_BOUND_FIBONACCI = (
     ROOT / "tests/compiler/c-frontend/accepted/local_bound_fibonacci.c"
 )
@@ -73,6 +80,47 @@ LOCAL_GUARDED_FOR_FIBONACCI = (
 WIDE_STREAM = (
     ROOT / "tests/compiler/c-frontend/accepted/local_loop_wide_branch_stream.c"
 )
+
+
+class NormalizedDocument(TypedDict):
+    """Known pinned frontend envelope with intentionally mutable AST nodes."""
+
+    schema_version: int
+    artifact_id: str
+    clang: dict[str, object]
+    profile: dict[str, object]
+    source: dict[str, object]
+    nodes: list[dict[str, object]]
+
+
+def normalized_document(data: bytes) -> NormalizedDocument:
+    """Decode the genuine frontend output used to construct forged fixtures."""
+    return cast("NormalizedDocument", json.loads(data))
+
+
+def node_id(node: dict[str, object]) -> int:
+    """Read the original numeric frontend node identity."""
+    return cast("int", node["id"])
+
+
+def node_index(node: dict[str, object]) -> int:
+    """Resolve the pinned frontend's one-based node identity to its index."""
+    return node_id(node) - 1
+
+
+def node_span(node: dict[str, object]) -> dict[str, dict[str, int]]:
+    """Access the original mutable begin/end source-coordinate objects."""
+    return cast("dict[str, dict[str, int]]", node["span"])
+
+
+def node_reference(node: dict[str, object]) -> str:
+    """Read the optional normalized reference token used by test selection."""
+    return cast("str", node.get("reference", ""))
+
+
+def source_fragment(*parts: str) -> str:
+    """Join exact C-source fragments without inserting whitespace."""
+    return "".join(parts)
 
 
 def root_scoped_shadowed_fibonacci_source() -> str:
@@ -89,7 +137,7 @@ def root_scoped_shadowed_fibonacci_source() -> str:
 
 def switch_masked_fibonacci_source(*, case_value: int = 0) -> str:
     """Select two source-checked recurrence arms through a C switch."""
-    assert case_value in (0, 1)
+    assert case_value in {0, 1}
     source = MASKED_FIBONACCI.read_text()
     original = (
         "        if ((next & 1U) == 0U) {\n"
@@ -151,21 +199,27 @@ def grouped_switch_fibonacci_source() -> str:
     """Share output across two C cases without effectful fallthrough."""
     source = multiway_switch_fibonacci_source()
     source = source.replace(
-        "        case 0U:\n"
-        "            putchar((int)(next & 31U));\n"
-        "            break;\n"
-        "        case 1U:",
-        "        case 0U:\n"
-        "        case 2U:\n"
-        "            putchar((int)(next & 31U));\n"
-        "            break;\n"
-        "        case 1U:",
+        source_fragment(
+            "        case 0U:\n",
+            "            putchar((int)(next & 31U));\n",
+            "            break;\n",
+            "        case 1U:",
+        ),
+        source_fragment(
+            "        case 0U:\n",
+            "        case 2U:\n",
+            "            putchar((int)(next & 31U));\n",
+            "            break;\n",
+            "        case 1U:",
+        ),
     )
     source = source.replace(
-        "        case 2U:\n"
-        "            putchar((int)(next & 31U));\n"
-        "            break;\n"
-        "        default:",
+        source_fragment(
+            "        case 2U:\n",
+            "            putchar((int)(next & 31U));\n",
+            "            break;\n",
+            "        default:",
+        ),
         "        default:",
     )
     assert source.count("        case 2U:") == 1
@@ -253,9 +307,15 @@ def switch_without_default_fibonacci_source(*, grouped: bool) -> str:
         else "        case 0U:\n" + case_body + "        case 2U:\n" + case_body
     )
     replacement = (
-        "        unsigned selected = (next ^ 0x1AU) & 31U;\n"
-        "        switch (next & 3U) {\n" + labels + "        }\n"
-        "        putchar((int)selected);"
+        source_fragment(
+            "        unsigned selected = (next ^ 0x1AU) & 31U;\n",
+            "        switch (next & 3U) {\n",
+        )
+        + labels
+        + source_fragment(
+            "        }\n",
+            "        putchar((int)selected);",
+        )
     )
     assert source.count(original) == 1
     return source.replace(original, replacement)
@@ -282,7 +342,8 @@ def fallthrough_switch_fibonacci_source() -> str:
         "        }"
     )
     after = (
-        "        unsigned selected = (next & 31U) ^ (((next & 2U) >> 1U) * 7U);\n"
+        "        unsigned selected = (next & 31U) ^ "
+        "(((next & 2U) >> 1U) * 7U);\n"
         "        unsigned carry = 7U;\n"
         "        switch (next & 3U) {\n"
         "        case 0U:\n"
@@ -353,8 +414,10 @@ def nested_masked_fibonacci_source() -> str:
     assert original.count(loop) == original.count(end) == 1
     return original.replace(
         loop,
-        "for (unsigned row = 0U; row < 3U; ++row) {\n"
-        "        for (unsigned col = 0U; col < 4U; ++col) {",
+        source_fragment(
+            "for (unsigned row = 0U; row < 3U; ++row) {\n",
+            "        for (unsigned col = 0U; col < 4U; ++col) {",
+        ),
     ).replace(end, "        b = next;\n        }\n    }\n}")
 
 
@@ -377,23 +440,24 @@ def unbraced_nested_masked_fibonacci_source() -> str:
 
 def unbraced_loop_exit_fibonacci_source(keyword: str) -> str:
     """Skip or stop extra inner trips while preserving twelve C outputs."""
-    assert keyword in ("break", "continue")
+    assert keyword in {"break", "continue"}
     source = nested_masked_fibonacci_source()
     end = 4 if keyword == "break" else 0
     limit = 6 if keyword == "break" else 5
     source = source.replace("col < 4U", f"col < {limit}U")
     source = source.replace(
         "        unsigned next = (a + b) & 255U;",
-        f"        if (col == {end}U)\n"
-        f"            {keyword};\n"
-        "        else {\n"
-        "        unsigned next = (a + b) & 255U;",
+        source_fragment(
+            f"        if (col == {end}U)\n",
+            f"            {keyword};\n",
+            "        else {\n",
+            "        unsigned next = (a + b) & 255U;",
+        ),
     )
-    source = source.replace(
+    return source.replace(
         "        b = next;\n        }\n    }\n}",
         "        b = next;\n        }\n        }\n    }\n}",
     )
-    return source
 
 
 def unbraced_conditional_for_fibonacci_source() -> str:
@@ -451,9 +515,11 @@ def unbraced_do_for_fibonacci_source() -> str:
     assert source.count(header) == source.count(tail) == 1
     return source.replace(
         header,
-        "    unsigned outer = 0U;\n"
-        "    do\n"
-        "        for (unsigned i = 0U; i < 4U; ++i) {",
+        source_fragment(
+            "    unsigned outer = 0U;\n",
+            "    do\n",
+            "        for (unsigned i = 0U; i < 4U; ++i) {",
+        ),
     ).replace(
         tail,
         "        b = next;\n        ++outer;\n    } while (outer < 12U);\n}",
@@ -467,11 +533,13 @@ def scoped_masked_fibonacci_source() -> str:
     assert original.count(transfer) == 1
     return original.replace(
         transfer,
-        "        {\n"
-        "            unsigned transfer = next;\n"
-        "            a = b;\n"
-        "            b = transfer;\n"
-        "        }",
+        source_fragment(
+            "        {\n",
+            "            unsigned transfer = next;\n",
+            "            a = b;\n",
+            "            b = transfer;\n",
+            "        }",
+        ),
     )
 
 
@@ -483,14 +551,18 @@ def branch_local_masked_fibonacci_source() -> str:
     assert original.count(even) == original.count(odd) == 1
     return original.replace(
         even,
-        "            {\n"
-        "                unsigned selected = next & 31U;\n"
-        "                putchar((int)selected);\n"
-        "            }",
+        source_fragment(
+            "            {\n",
+            "                unsigned selected = next & 31U;\n",
+            "                putchar((int)selected);\n",
+            "            }",
+        ),
     ).replace(
         odd,
-        "            unsigned selected = (next ^ 0x1AU) & 31U;\n"
-        "            putchar((int)selected);",
+        source_fragment(
+            "            unsigned selected = (next ^ 0x1AU) & 31U;\n",
+            "            putchar((int)selected);",
+        ),
     )
 
 
@@ -502,10 +574,10 @@ def else_if_masked_fibonacci_source() -> str:
 
     """
     source = MASKED_FIBONACCI.read_text()
-    previous = (
-        "        } else {\n"
-        "            putchar((int)((next ^ 0x1AU) & 31U));\n"
-        "        }"
+    previous = source_fragment(
+        "        } else {\n",
+        "            putchar((int)((next ^ 0x1AU) & 31U));\n",
+        "        }",
     )
     chain = (
         "        } else if ((next & 2U) != 0U) {\n"
@@ -542,8 +614,10 @@ def unary_unsigned_masked_fibonacci_source() -> str:
     return source.replace(
         original,
         (
-            "unsigned wide = -(a + b);\n        unsigned next = (+(0U - wide)) "
-            "& 255U;"
+            source_fragment(
+                "unsigned wide = -(a + b);\n",
+                "        unsigned next = (+(0U - wide)) & 255U;",
+            )
         ),
     )
 
@@ -586,14 +660,16 @@ def exiting_masked_fibonacci_source(*, keyword: str, iteration: int) -> str:
     """Exit a source-proven bounded for body after its recurrence transfer."""
     original = MASKED_FIBONACCI.read_text()
     transfer = "        b = next;"
-    assert keyword in ("break", "continue")
+    assert keyword in {"break", "continue"}
     assert original.count(transfer) == 1
     return original.replace(
         transfer,
-        f"{transfer}\n"
-        f"        if (i == {iteration}U) {{\n"
-        f"            {keyword};\n"
-        "        }",
+        source_fragment(
+            f"{transfer}\n",
+            f"        if (i == {iteration}U) {{\n",
+            f"            {keyword};\n",
+            "        }",
+        ),
     )
 
 
@@ -602,7 +678,7 @@ def exiting_masked_fibonacci_while_source(*, keyword: str) -> str:
     source = MASKED_FIBONACCI.read_text()
     induction = "for (unsigned i = 0U; i < 12U; ++i) {"
     transfer = "        b = next;"
-    assert keyword in ("break", "continue")
+    assert keyword in {"break", "continue"}
     assert source.count(induction) == source.count(transfer) == 1
     bound = 13 if keyword == "break" else 12
     exit_at = 12 if keyword == "break" else 7
@@ -610,11 +686,13 @@ def exiting_masked_fibonacci_while_source(*, keyword: str) -> str:
         induction, f"unsigned i = 0U;\n    while (i < {bound}U) {{"
     ).replace(
         transfer,
-        f"{transfer}\n"
-        "        i = i + 1U;\n"
-        f"        if (i == {exit_at}U) {{\n"
-        f"            {keyword};\n"
-        "        }",
+        source_fragment(
+            f"{transfer}\n",
+            "        i = i + 1U;\n",
+            f"        if (i == {exit_at}U) {{\n",
+            f"            {keyword};\n",
+            "        }",
+        ),
     )
 
 
@@ -623,7 +701,7 @@ def exiting_masked_fibonacci_do_source(*, keyword: str) -> str:
     original = MASKED_FIBONACCI.read_text()
     induction = "for (unsigned i = 0U; i < 12U; ++i) {"
     transfer = "        b = next;"
-    assert keyword in ("break", "continue")
+    assert keyword in {"break", "continue"}
     assert original.count(induction) == original.count(transfer) == 1
     assert original.count("    }\n}") == 1
     bound = 13 if keyword == "break" else 12
@@ -633,11 +711,13 @@ def exiting_masked_fibonacci_do_source(*, keyword: str) -> str:
         .replace(induction, "unsigned i = 0U;\n    do {")
         .replace(
             transfer,
-            f"{transfer}\n"
-            "        i = i + 1U;\n"
-            f"        if (i == {exit_at}U) {{\n"
-            f"            {keyword};\n"
-            "        }",
+            source_fragment(
+                f"{transfer}\n",
+                "        i = i + 1U;\n",
+                f"        if (i == {exit_at}U) {{\n",
+                f"            {keyword};\n",
+                "        }",
+            ),
         )
         .replace("    }\n}", f"    }} while (i < {bound}U);\n}}")
     )
@@ -650,10 +730,12 @@ def returning_masked_fibonacci_source(*, exit_at: int = 11) -> str:
     assert original.count("        b = next;") == 1
     return original.replace("i < 12U;", "i < 13U;").replace(
         "        b = next;",
-        "        b = next;\n"
-        f"        if (i == {exit_at}U) {{\n"
-        "            return;\n"
-        "        }",
+        source_fragment(
+            "        b = next;\n",
+            f"        if (i == {exit_at}U) {{\n",
+            "            return;\n",
+            "        }",
+        ),
     )
 
 
@@ -671,7 +753,7 @@ def returning_pair_source(*, loop_kind: str, selected: bool = True) -> str:
         increment = ""
         suffix = ""
         exit_at = 1 if selected else 7
-    elif loop_kind in ("while", "do"):
+    elif loop_kind in {"while", "do"}:
         assert selected
         original = original.replace(
             header,
@@ -685,11 +767,13 @@ def returning_pair_source(*, loop_kind: str, selected: bool = True) -> str:
         raise ValueError(loop_kind)
     original = original.replace(
         transfer,
-        f"{transfer}\n"
-        f"{increment}"
-        f"        if (i == {exit_at}U) {{\n"
-        "            return;\n"
-        "        }",
+        source_fragment(
+            f"{transfer}\n",
+            f"{increment}",
+            f"        if (i == {exit_at}U) {{\n",
+            "            return;\n",
+            "        }",
+        ),
     )
     if suffix:
         original = original.replace("    }\n}", f"    }}{suffix}\n}}")
@@ -740,10 +824,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "--capsule",
                     "--output",
                     str(guest),
-                    str(
-                        ROOT / "tests/compiler/c-frontend/accepted/"
-                        "local_comma_fibonacci_stream.c"
-                    ),
+                    str(C_ACCEPTED / "local_comma_fibonacci_stream.c"),
                 ],
                 capture_output=True,
                 check=False,
@@ -767,12 +848,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A comma operand must be a complete, source-backed local write."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_comma_fibonacci_stream.c"
-        ).read_text()
-        token = "        a = b, b = next;"
-        self.assertEqual(original.count(token), 1)
+        original = (C_ACCEPTED / "local_comma_fibonacci_stream.c").read_text()
+        statement = "        a = b, b = next;"
+        self.assertEqual(original.count(statement), 1)
         variants = {
             "hidden-output": "        a = b, putchar(65);",
             "hidden-input": "        a = b, b = (unsigned)getchar();",
@@ -786,7 +864,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, replacement in variants.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"comma-invalid-{label}.c"
-                    source.write_text(original.replace(token, replacement))
+                    _ = source.write_text(
+                        original.replace(statement, replacement)
+                    )
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -820,7 +900,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "comma-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -928,10 +1008,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "--capsule",
                     "--output",
                     str(guest),
-                    str(
-                        ROOT / "tests/compiler/c-frontend/accepted/"
-                        "local_unbraced_comma_branch_fibonacci.c"
-                    ),
+                    str(C_ACCEPTED / "local_unbraced_comma_branch_fibonacci.c"),
                 ],
                 capture_output=True,
                 check=False,
@@ -956,8 +1033,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_comma_branch_fibonacci.c"
+            C_ACCEPTED / "local_unbraced_comma_branch_fibonacci.c"
         ).read_text()
         then_arm = "            selected ^= 0U, a = b;"
         else_arm = "            selected ^= 26U, a = b;"
@@ -994,7 +1070,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, text in variants.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"bad-unbraced-{label}.c"
-                    source.write_text(text)
+                    _ = source.write_text(text)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -1029,7 +1105,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "unbraced-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -1156,10 +1232,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "--capsule",
                     "--output",
                     str(guest),
-                    str(
-                        ROOT / "tests/compiler/c-frontend/accepted/"
-                        "local_function_comma_fibonacci.c"
-                    ),
+                    str(C_ACCEPTED / "local_function_comma_fibonacci.c"),
                 ],
                 capture_output=True,
                 check=False,
@@ -1183,12 +1256,9 @@ class CompoundCPipelineTests(unittest.TestCase):
         """No function-body comma operand may be discarded silently."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_function_comma_fibonacci.c"
-        ).read_text()
-        token = "    a = 1U, b = a;"
-        self.assertEqual(original.count(token), 1)
+        original = (C_ACCEPTED / "local_function_comma_fibonacci.c").read_text()
+        statement = "    a = 1U, b = a;"
+        self.assertEqual(original.count(statement), 1)
         variants = {
             "hidden-output": "    a = 1U, putchar(65);",
             "hidden-input": "    a = 1U, b = (unsigned)getchar();",
@@ -1200,7 +1270,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, replacement in variants.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"bad-function-comma-{label}.c"
-                    source.write_text(original.replace(token, replacement))
+                    _ = source.write_text(
+                        original.replace(statement, replacement)
+                    )
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -1236,7 +1308,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "function-comma-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -1341,7 +1413,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".dependencies") as scratch:
             source = Path(scratch) / f"{label}-stride.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / f"{label}-stride.malbolge"
             compiled = subprocess.run(
                 [
@@ -1430,7 +1502,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, text in source_mutations.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-stride-{label}.c"
-                    source.write_text(text)
+                    _ = source.write_text(text)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -1466,7 +1538,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "source-stride-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -1496,8 +1568,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 for n in nodes
                 if n["kind"] == "declaration-reference-expression"
                 and str(n.get("reference", "")).startswith("stride@")
-                and cast("dict[str, object]", n["span"])["begin"]["line"]
-                == cast("dict[str, object]", induction["span"])["begin"]["line"]
+                and node_span(n)["begin"]["line"]
+                == node_span(induction)["begin"]["line"]
             )
             step_cast = nodes[cast("int", step_read["parent"]) - 1]
             for label in (
@@ -1569,10 +1641,12 @@ class CompoundCPipelineTests(unittest.TestCase):
             "unsigned limit = 12U;", "unsigned limit = 3U;"
         ).replace(
             "        a = b;",
-            "        if (i < 3U) {\n"
-            "            limit += 1U;\n"
-            "        }\n"
-            "        a = b;",
+            source_fragment(
+                "        if (i < 3U) {\n",
+                "            limit += 1U;\n",
+                "        }\n",
+                "        a = b;",
+            ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".dependencies") as scratch:
             for label, source_text, moving_bound in (
@@ -1581,7 +1655,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(program=label):
                     source = Path(scratch) / f"{label}-bound.c"
-                    source.write_text(source_text)
+                    _ = source.write_text(source_text)
                     guest = Path(scratch) / f"{label}-bound.malbolge"
                     compiled = subprocess.run(
                         [
@@ -1669,7 +1743,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, text in mutations.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-bound-{label}.c"
-                    source.write_text(text)
+                    _ = source.write_text(text)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -1705,7 +1779,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "local-bound-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -1802,7 +1876,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "root-shadow.c"
-            source.write_text(root_scoped_shadowed_fibonacci_source())
+            _ = source.write_text(root_scoped_shadowed_fibonacci_source())
             guest = Path(scratch) / "root-shadow.malbolge"
             compiled = subprocess.run(
                 [
@@ -1853,7 +1927,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "scope-restoration.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "scope-restoration.malbolge"
             compiled = subprocess.run(
                 [
@@ -1919,9 +1993,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 if n["kind"] == "declaration-reference-expression"
                 and n.get("reference") == outer_b["reference"]
             )
-            parsed["nodes"][int(post_scope_read["id"]) - 1]["reference"] = (
-                inner_b["reference"]
-            )
+            parsed["nodes"][node_index(post_scope_read)]["reference"] = inner_b[
+                "reference"
+            ]
             forged_guest = Path(scratch) / "forged-expired-binding.malbolge"
             refused = subprocess.run(
                 [
@@ -1968,7 +2042,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     candidate = Path(scratch) / f"{label}.c"
-                    candidate.write_text(altered)
+                    _ = candidate.write_text(altered)
                     guest = Path(scratch) / f"{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -1990,7 +2064,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             candidate = Path(scratch) / "root-shadow-ast.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -2123,7 +2197,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             altered = Path(scratch) / "masked-fibonacci-invalid.c"
             source = MASKED_FIBONACCI.read_text()
             self.assertIn("((next ^ 0x1AU) & 31U)", source)
-            altered.write_text(
+            _ = altered.write_text(
                 source.replace(
                     "((next ^ 0x1AU) & 31U)", "((next ^ 0x1AU) / 0U)"
                 )
@@ -2158,7 +2232,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-fib.c"
-            source.write_text(unbraced_masked_fibonacci_source())
+            _ = source.write_text(unbraced_masked_fibonacci_source())
             guest = Path(scratch) / "unbraced-fib.malbolge"
             compiled = subprocess.run(
                 [
@@ -2210,7 +2284,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-assign.c"
-            source.write_text(unbraced_assigning_fibonacci_source())
+            _ = source.write_text(unbraced_assigning_fibonacci_source())
             guest = Path(scratch) / "unbraced-assign.malbolge"
             compiled = subprocess.run(
                 [
@@ -2266,7 +2340,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(source=label):
                     candidate = Path(scratch) / f"{label}.c"
-                    candidate.write_text(changed)
+                    _ = candidate.write_text(changed)
                     guest = Path(scratch) / f"{label}.malbolge"
                     refused = subprocess.run(
                         [
@@ -2288,7 +2362,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             candidate = Path(scratch) / "assignments-ast.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -2388,7 +2462,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(source=label):
                     candidate = Path(scratch) / f"{label}.c"
-                    candidate.write_text(changed)
+                    _ = candidate.write_text(changed)
                     guest = Path(scratch) / f"{label}.malbolge"
                     refused = subprocess.run(
                         [
@@ -2410,7 +2484,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             candidate = Path(scratch) / "unbraced-ast.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -2498,7 +2572,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "multi-declarator-fibonacci.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             guest = candidate.with_suffix(".malbolge")
             compiled = subprocess.run(
                 [
@@ -2552,7 +2626,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             previous, current = current, following
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "three-declarators.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             guest = candidate.with_suffix(".malbolge")
             compiled = subprocess.run(
                 [
@@ -2597,7 +2671,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         source = original.replace(initial, "unsigned a = 1U, b = a;")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "multi-declarator-ast.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -2638,7 +2712,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             }.items():
                 invalid = Path(scratch) / f"invalid-multi-{label}.c"
-                invalid.write_text(changed)
+                _ = invalid.write_text(changed)
                 guest = invalid.with_suffix(".malbolge")
                 refused = subprocess.run(
                     [
@@ -2723,7 +2797,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(expected.hex(), "02191f08170f020d03101303")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "int-literals-fibonacci.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             guest = candidate.with_suffix(".malbolge")
             compiled = subprocess.run(
                 [
@@ -2771,7 +2845,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             previous, current = current, following
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / f"int-step-{label}.c"
-            candidate.write_text(source.replace("++i)", f"{step})"))
+            _ = candidate.write_text(source.replace("++i)", f"{step})"))
             guest = candidate.with_suffix(".malbolge")
             compiled = subprocess.run(
                 [
@@ -2810,6 +2884,47 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_unsuffixed_assignment_for_step_preserves_guest(self) -> None:
         self._check_unsuffixed_for_step("assignment", "i = i + 1")
 
+    def test_explicit_unsigned_literal_cast_preserves_guest(self) -> None:
+        """The authenticated nonnegative i32 leaf also permits a C cast."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = ordinary_int_masked_fibonacci_source()
+        self.assertEqual(original.count("unsigned a = 1;"), 1)
+        changed = original.replace(
+            "unsigned a = 1;", "unsigned a = (unsigned)1;"
+        )
+        previous, current = 1, 1
+        oracle = bytearray()
+        for _ in range(12):
+            following = (previous + current) & 255
+            selected = following if following % 2 == 0 else following ^ 0x1A
+            oracle.append(selected & 31)
+            previous, current = current, following
+        frozen = bytes.fromhex("02191f08170f020d03101303")
+        self.assertEqual(oracle, frozen)
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            candidate = Path(scratch) / "explicit-unsigned-literal.c"
+            _ = candidate.write_text(changed)
+            native.assert_native_cast_oracle(candidate, frozen)
+            guest = candidate.with_suffix(".malbolge")
+            compiled = native.compile(
+                candidate, guest, "tests/explicit-unsigned-literal-v1"
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(guest.is_file())
+            for supplied in (b"", bytes((0, 255, 128))):
+                executed = subprocess.run(
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(executed.returncode, 0, executed.stderr)
+                self.assertEqual(executed.stdout, frozen)
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
+
     def test_int_to_unsigned_literal_rejects_unproved_source_and_ast(
         self,
     ) -> None:
@@ -2825,9 +2940,6 @@ class CompoundCPipelineTests(unittest.TestCase):
             "long-int": source.replace(
                 "unsigned a = 1;", "unsigned a = 2147483648;"
             ),
-            "explicit-cast": source.replace(
-                "unsigned a = 1;", "unsigned a = (unsigned)1;"
-            ),
             "effectful-mask": source.replace(
                 "(a + b) & 255", "(a + b) & (b++)"
             ),
@@ -2837,7 +2949,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, text in variants.items():
                 with self.subTest(source=label):
                     candidate = Path(scratch) / f"unproved-{label}.c"
-                    candidate.write_text(text)
+                    _ = candidate.write_text(text)
                     guest = candidate.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
@@ -2860,7 +2972,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             candidate = Path(scratch) / "int-unsigned-ast.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -2961,7 +3073,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                             "        }"
                         )
                     source = Path(scratch) / f"uninitialized-{variant}.c"
-                    source.write_text(
+                    _ = source.write_text(
                         original.replace(
                             declaration,
                             "unsigned next;\n        " + assignment,
@@ -3039,7 +3151,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             }.items():
                 source = Path(scratch) / f"uninitialized-invalid-{label}.c"
-                source.write_text(original.replace(declaration, replacement))
+                _ = source.write_text(
+                    original.replace(declaration, replacement)
+                )
                 guest = source.with_suffix(".malbolge")
                 result = subprocess.run(
                     [
@@ -3061,7 +3175,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, label)
                 self.assertFalse(guest.exists(), label)
             valid = Path(scratch) / "uninitialized-ast.c"
-            valid.write_text(
+            _ = valid.write_text(
                 original.replace(
                     declaration,
                     "unsigned next;\n        next = (a + b) & 255U;",
@@ -3083,7 +3197,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = json.loads(normalized.stdout)
+            parsed = normalized_document(normalized.stdout)
             node = next(
                 n
                 for n in parsed["nodes"]
@@ -3095,17 +3209,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "extra-metadata": {"operation": "="},
                 "past-name-end": {
                     "span": {
-                        **node["span"],
+                        **node_span(node),
                         "end": {
-                            **node["span"]["end"],
-                            "byte": node["span"]["end"]["byte"] + 1,
-                            "column": node["span"]["end"]["column"] + 1,
+                            **node_span(node)["end"],
+                            "byte": node_span(node)["end"]["byte"] + 1,
+                            "column": node_span(node)["end"]["column"] + 1,
                         },
                     }
                 },
             }.items():
-                forged = json.loads(normalized.stdout)
-                forged["nodes"][node["id"] - 1].update(updates)
+                forged = normalized_document(normalized.stdout)
+                forged["nodes"][node_index(node)].update(updates)
                 guest = Path(scratch) / f"uninitialized-forged-{label}.malbolge"
                 result = subprocess.run(
                     [
@@ -3202,12 +3316,16 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "((next & 1U) == 0U)", "((next & 1U) <= 1U)"
             ).replace(odd_expression, "((next ^ 0x1AU) / 0U)"),
             "unbraced-else-if": source_text.replace(
-                "} else if ((next & 2U) != 0U) {\n"
-                "            putchar((int)((next ^ 0x1AU) & 31U));\n"
-                "        } else {",
-                "} else if ((next & 2U) != 0U)\n"
-                "            putchar((int)((next ^ 0x1AU) & 31U));\n"
-                "        else {",
+                source_fragment(
+                    "} else if ((next & 2U) != 0U) {\n",
+                    "            putchar((int)((next ^ 0x1AU) & 31U));\n",
+                    "        } else {",
+                ),
+                source_fragment(
+                    "} else if ((next & 2U) != 0U)\n",
+                    "            putchar((int)((next ^ 0x1AU) & 31U));\n",
+                    "        else {",
+                ),
             ),
             "excessive-chain-depth": source_text.replace(
                 "} else {\n            putchar((int)((next & 31U) ^ 0x1AU));",
@@ -3402,8 +3520,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         cases = {
             "wide-read": (
-                "unsigned wide = a + b + 65536U;\n"
-                "        unsigned next = wide % 256U;"
+                source_fragment(
+                    "unsigned wide = a + b + 65536U;\n",
+                    "        unsigned next = wide % 256U;",
+                )
             ),
             "wide-compound-write": (
                 "unsigned wide = a + b + 65536U;\n"
@@ -3477,8 +3597,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = stored_unsigned_masked_fibonacci_source(
-            "unsigned wide = a + b + 65536U;\n"
-            "        unsigned next = wide % 256U;"
+            source_fragment(
+                "unsigned wide = a + b + 65536U;\n",
+                "        unsigned next = wide % 256U;",
+            )
         )
         cases = {
             "unproved-u64-local": original.replace("65536U", "4294967296UL"),
@@ -3702,11 +3824,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                         f"putchar((int)((next ^ 0x{seed:02X}U) & 31U));",
                     ).replace(
                         odd,
-                        "putchar((int)(((next ^ 0x1AU) ^ "
-                        f"0x{seed:02X}U) & 31U));",
+                        source_fragment(
+                            "putchar((int)(((next ^ 0x1AU) ^ ",
+                            f"0x{seed:02X}U) & 31U));",
+                        ),
                     )
                     source = Path(scratch) / f"fib-high-xor-{seed}.c"
-                    source.write_text(changed)
+                    _ = source.write_text(changed)
                     guest = Path(scratch) / f"fib-high-xor-{seed}.malbolge"
                     compiled = subprocess.run(
                         [
@@ -3770,7 +3894,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-postfix.c"
-            source.write_text(changed)
+            _ = source.write_text(changed)
             guest = Path(scratch) / "fibonacci-postfix.malbolge"
             command = [
                 sys.executable,
@@ -3806,7 +3930,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("decrement", changed.replace("i++", "i--")),
             ):
                 rejected = Path(scratch) / f"rejected-{label}.c"
-                rejected.write_text(variant)
+                _ = rejected.write_text(variant)
                 rejected_guest = Path(scratch) / f"rejected-{label}.malbolge"
                 attempt = subprocess.run(
                     [*command[:-2], str(rejected_guest), str(rejected)],
@@ -3837,9 +3961,11 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(
             bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
         )
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-compound.c"
-            source.write_text(changed)
+            _ = source.write_text(changed)
+            native.assert_native_cast_oracle(source, bytes(oracle))
             guest = Path(scratch) / "fibonacci-compound.malbolge"
             command = [
                 sys.executable,
@@ -3871,13 +3997,39 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertRegex(
                     executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
+            strided = Path(scratch) / "two-step.c"
+            _ = strided.write_text(changed.replace("i += 1U", "i += 2U"))
+            expected = bytes(oracle[:6])
+            self.assertEqual(expected, bytes.fromhex("02191f08170f"))
+            native.assert_native_cast_oracle(strided, expected)
+            strided_guest = strided.with_suffix(".malbolge")
+            compiled = native.compile(
+                strided, strided_guest, "tests/compound-induction-two-step-v1"
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(strided_guest.is_file())
+            for supplied in (b"", bytes((255, 0, 128))):
+                executed = subprocess.run(
+                    [
+                        str(VM),
+                        str(strided_guest),
+                        "--input-stdin",
+                        "--report-steps",
+                    ],
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(executed.returncode, 0, executed.stderr)
+                self.assertEqual(executed.stdout, expected)
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:97\n")
             for label, variant in (
-                ("two-step", changed.replace("i += 1U", "i += 2U")),
                 ("subtraction", changed.replace("i += 1U", "i -= 1U")),
                 ("wrong-symbol", changed.replace("i += 1U", "b += 1U")),
             ):
                 rejected_source = Path(scratch) / f"invalid-{label}.c"
-                rejected_source.write_text(variant)
+                _ = rejected_source.write_text(variant)
                 refused = Path(scratch) / f"invalid-{label}.malbolge"
                 attempt = subprocess.run(
                     [*command[:-2], str(refused), str(rejected_source)],
@@ -3947,8 +4099,48 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(executed.returncode, 0, executed.stderr)
                 self.assertEqual(executed.stdout, outputs)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:97\n")
+            # A logical OR remains bounded for this exact mutable stride;
+            # it continues after a reaches nine until i reaches twenty.
+            a = b = stride = 1
+            i = 0
+            or_expected = bytearray()
+            while i < limit or a < 9:
+                next_value = (a + b) & 255
+                or_expected.append(
+                    (next_value if next_value % 2 == 0 else next_value ^ 26)
+                    & 31
+                )
+                if i == 2:
+                    stride = 2
+                a, b = b, next_value
+                i += stride
+                self.assertLessEqual(len(or_expected), 12)
+            self.assertEqual((i, a), (20, 144))
+            self.assertEqual(
+                or_expected, bytes.fromhex("02191f08170f020d031013")
+            )
+            or_source = scratch_path / "logical-or.c"
+            _ = or_source.write_text(source_text.replace("&&", "||", 1))
+            native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+            native.assert_native_cast_oracle(or_source, bytes(or_expected))
+            or_guest = or_source.with_suffix(".malbolge")
+            compiled = native.compile(
+                or_source, or_guest, "tests/source-local-or-guard-v1"
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(or_guest.is_file())
+            for supplied in (b"", bytes((0, 255, 128))):
+                executed = subprocess.run(
+                    [str(VM), str(or_guest), "--input-stdin", "--report-steps"],
+                    input=supplied,
+                    check=False,
+                    capture_output=True,
+                    timeout=30,
+                )
+                self.assertEqual(executed.returncode, 0, executed.stderr)
+                self.assertEqual(executed.stdout, or_expected)
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:43\n")
             for label, changed in (
-                ("logical-or", source_text.replace("&&", "||", 1)),
                 (
                     "swapped-guards",
                     source_text.replace(
@@ -3966,7 +4158,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             ):
                 changed_source = scratch_path / f"invalid-{label}.c"
-                changed_source.write_text(changed)
+                _ = changed_source.write_text(changed)
                 refused = scratch_path / f"invalid-{label}.malbolge"
                 result = subprocess.run(
                     [*command[:-2], str(refused), str(changed_source)],
@@ -4059,15 +4251,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, label)
                 self.assertIn(b"Unsupported", result.stderr, label)
                 self.assertFalse(refused.exists(), label)
+                native.assert_refused(
+                    forged,
+                    scratch_path / f"source-forged-{label}.malbolge",
+                    source=LOCAL_GUARDED_FOR_FIBONACCI,
+                )
 
     def test_reversed_source_local_for_guard_guest_and_refusals(self) -> None:
         """Reversed C induction reads the same changing bound and stride."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_reversed_for_guard_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_reversed_for_guard_fibonacci.c"
         original = source.read_text()
         self.assertIn("limit > i && b < 20U", original)
         # Independently model unsigned source recurrence and condition order.
@@ -4221,7 +4415,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             ):
                 changed = directory / f"invalid-{label}.c"
-                changed.write_text(mutated)
+                _ = changed.write_text(mutated)
                 denied = directory / f"invalid-{label}.malbolge"
                 refused = subprocess.run(
                     [*command[:-2], str(denied), str(changed)],
@@ -4237,10 +4431,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A pure OR guard extends the loop beyond its induction bound."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_disjunctive_for_guard_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_disjunctive_for_guard_fibonacci.c"
         original = source.read_text()
         self.assertIn("limit > i || b < 20U", original)
         # This is a source-level C oracle, independent of the compiler and VM.
@@ -4307,7 +4498,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(source=label):
                     changed = directory / f"bad-{label}.c"
-                    changed.write_text(mutated)
+                    _ = changed.write_text(mutated)
                     denied = directory / f"bad-{label}.malbolge"
                     refused = subprocess.run(
                         [*command[:-2], str(denied), str(changed)],
@@ -4410,10 +4601,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Three C guards stop on the final changing Fibonacci local."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_chained_for_guards_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_chained_for_guards_fibonacci.c"
         source_text = source.read_text()
         self.assertIn("i < limit && a < 40U && b < 20U", source_text)
         # The independent oracle verifies that the first two comparisons
@@ -4437,8 +4625,12 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual((i, a, b), (10, 13, 21))
         self.assertTrue(i < limit and a < 40 and not b < 20)
         self.assertEqual(bytes(oracle), bytes.fromhex("02191f08170f"))
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             scratch_path = Path(scratch)
+            native_source = scratch_path / source.name
+            _ = native_source.write_bytes(source.read_bytes())
+            native.assert_native_cast_oracle(native_source, bytes(oracle))
             guest = scratch_path / "chained-guards.malbolge"
             command = [
                 sys.executable,
@@ -4468,14 +4660,75 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(guest_vm.returncode, 0, guest_vm.stderr)
                 self.assertEqual(guest_vm.stdout, oracle)
                 self.assertEqual(guest_vm.stderr, b"malbolge-steps-v1:97\n")
+            # C evaluates && before ||. The two source-authenticated
+            # disjunctions therefore have different stopping states.
+            for middle, frozen, steps in (
+                (True, "02191f08170f020d031013", 43),
+                (False, "02191f08170f020d03", 35),
+            ):
+                with self.subTest(disjunction_in_middle=middle):
+                    a = b = stride = 1
+                    i = 0
+                    expected = bytearray()
+                    while (
+                        (i < limit or (a < 40 and b < 20))
+                        if middle
+                        else ((i < limit and a < 40) or b < 20)
+                    ):
+                        following = (a + b) & 255
+                        expected.append(
+                            (following ^ 26 if following & 1 else following)
+                            & 31
+                        )
+                        if i == 2:
+                            stride = 2
+                        a, b = b, following
+                        i += stride
+                        self.assertLessEqual(len(expected), 12)
+                    self.assertEqual(bytes(expected), bytes.fromhex(frozen))
+                    self.assertEqual(
+                        (i, a, b), (20, 144, 233) if middle else (16, 55, 89)
+                    )
+                    changed = (
+                        source_text.replace(
+                            "i < limit && a < 40U", "i < limit || a < 40U"
+                        )
+                        if middle
+                        else source_text.replace("&& b < 20U", "|| b < 20U")
+                    )
+                    changed_path = scratch_path / f"or-{middle}.c"
+                    _ = changed_path.write_text(changed)
+                    native.assert_native_cast_oracle(
+                        changed_path, bytes(expected)
+                    )
+                    output = changed_path.with_suffix(".malbolge")
+                    result = native.compile(
+                        changed_path, output, f"tests/chained-or-{middle}-v1"
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue(output.is_file())
+                    for payload in (b"", bytes((0, 255, 128))):
+                        guest_vm = subprocess.run(
+                            [
+                                str(VM),
+                                str(output),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=payload,
+                            capture_output=True,
+                            check=False,
+                            timeout=20,
+                        )
+                        self.assertEqual(
+                            guest_vm.returncode, 0, guest_vm.stderr
+                        )
+                        self.assertEqual(guest_vm.stdout, expected)
+                        self.assertEqual(
+                            guest_vm.stderr,
+                            f"malbolge-steps-v1:{steps}\n".encode(),
+                        )
             for label, changed in (
-                (
-                    "or-in-middle",
-                    source_text.replace(
-                        "i < limit && a < 40U", "i < limit || a < 40U"
-                    ),
-                ),
-                ("or-at-end", source_text.replace("&& b < 20U", "|| b < 20U")),
                 (
                     "wrong-order",
                     source_text.replace(
@@ -4510,7 +4763,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(source=label):
                     changed_path = scratch_path / f"bad-{label}.c"
-                    changed_path.write_text(changed)
+                    _ = changed_path.write_text(changed)
                     refused = scratch_path / f"bad-{label}.malbolge"
                     result = subprocess.run(
                         [*command[:-2], str(refused), str(changed_path)],
@@ -4654,7 +4907,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-stride-two.c"
-            source.write_text(changed)
+            _ = source.write_text(changed)
             guest = Path(scratch) / "fibonacci-stride-two.malbolge"
             command = [
                 sys.executable,
@@ -4694,7 +4947,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("too-many-trips", changed.replace("i < 25U", "i < 27U")),
             ):
                 rejected_source = Path(scratch) / f"invalid-{label}.c"
-                rejected_source.write_text(variant)
+                _ = rejected_source.write_text(variant)
                 refused = Path(scratch) / f"invalid-{label}.malbolge"
                 attempt = subprocess.run(
                     [*command[:-2], str(refused), str(rejected_source)],
@@ -4738,7 +4991,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(case=label):
                     source = Path(scratch) / f"for-assign-{label}.c"
-                    source.write_text(source_text)
+                    _ = source.write_text(source_text)
                     guest = Path(scratch) / f"for-assign-{label}.malbolge"
                     compiled = subprocess.run(
                         [
@@ -4811,7 +5064,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, text in invalid:
                 with self.subTest(case=label):
                     source = Path(scratch) / f"invalid-for-assign-{label}.c"
-                    source.write_text(text)
+                    _ = source.write_text(text)
                     guest = (
                         Path(scratch) / f"invalid-for-assign-{label}.malbolge"
                     )
@@ -4840,7 +5093,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "for-assignment.c"
-            source.write_text(
+            _ = source.write_text(
                 MASKED_FIBONACCI.read_text().replace("++i", "i = i + 1U")
             )
             frontend = subprocess.run(
@@ -4956,14 +5209,16 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(case=label):
                     text = original.replace(
                         induction,
-                        f"unsigned i = {start}U;\n    while (i {guard} "
-                        f"{12 if guard == "<" else 0}U) {{",
+                        source_fragment(
+                            f"unsigned i = {start}U;\n    while (i {guard} ",
+                            f"{12 if guard == "<" else 0}U) {{",
+                        ),
                     ).replace(
                         "        b = next;",
                         f"        b = next;\n        {step};",
                     )
                     source = Path(scratch) / f"while-step-{label}.c"
-                    source.write_text(text)
+                    _ = source.write_text(text)
                     guest = Path(scratch) / f"while-step-{label}.malbolge"
                     compiled = subprocess.run(
                         [
@@ -5017,7 +5272,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         ).replace("        b = next;", "        b = next;\n        ++i;")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "while-step-ast.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -5034,7 +5289,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = json.loads(normalized.stdout)
+            parsed = normalized_document(normalized.stdout)
             step = next(
                 node
                 for node in parsed["nodes"]
@@ -5062,8 +5317,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("forged-prefix", read, {"span": step["span"]}),
             ):
                 with self.subTest(case=label):
-                    changed = json.loads(normalized.stdout)
-                    changed["nodes"][target["id"] - 1].update(mutation)
+                    changed = normalized_document(normalized.stdout)
+                    changed["nodes"][node_index(target)].update(mutation)
                     guest = (
                         Path(scratch) / f"while-step-forged-{label}.malbolge"
                     )
@@ -5085,12 +5340,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
             for label, invalid in (
-                ("underflow", source_text.replace("++i;", "--i;")),
-                ("noncontiguous", source_text.replace("++i;", "++ i;")),
+                ("nonprogress", source_text.replace("++i;", "i += 0U;")),
+                (
+                    "live-input-step",
+                    source_text.replace("++i;", "i += (unsigned)getchar();"),
+                ),
             ):
                 with self.subTest(case=label):
                     invalid_source = Path(scratch) / f"while-step-{label}.c"
-                    invalid_source.write_text(invalid)
+                    _ = invalid_source.write_text(invalid)
                     guest = Path(scratch) / f"while-step-{label}.malbolge"
                     refused = subprocess.run(
                         [
@@ -5112,6 +5370,74 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
+
+    def test_standalone_local_step_wrap_and_trivia_guest(self) -> None:
+        """Defined unsigned wrap and separated unary tokens remain valid C."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        source_text = (
+            MASKED_FIBONACCI
+            .read_text()
+            .replace(
+                "for (unsigned i = 0U; i < 12U; ++i) {",
+                "unsigned i = 0U;\n    while (i < 12U) {",
+            )
+            .replace("        b = next;", "        b = next;\n        ++i;")
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for label, step, expected, steps in (
+                ("underflow", "--i;", b"\x02", 32),
+                (
+                    "noncontiguous",
+                    "++ i;",
+                    bytes.fromhex("02191f08170f020d03101303"),
+                    47,
+                ),
+            ):
+                with self.subTest(case=label):
+                    source = Path(scratch) / f"while-step-{label}.c"
+                    _ = source.write_text(source_text.replace("++i;", step))
+                    guest = Path(scratch) / f"while-step-{label}.malbolge"
+                    compiled = subprocess.run(
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/while-step-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=30,
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    self.assertTrue(guest.is_file())
+                    for supplied in (b"", bytes((0, 255, 128))):
+                        executed = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
+                        )
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
+                        self.assertEqual(executed.stdout, expected)
+                        self.assertEqual(
+                            executed.stderr,
+                            f"malbolge-steps-v1:{steps}\n".encode(),
+                        )
 
     def test_unsigned_boolean_local_drives_full_fibonacci_guest(self) -> None:
         """A stored unsigned comparison must select real C branch effects."""
@@ -5137,10 +5463,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, expression in expressions.items():
                 with self.subTest(case=label):
                     source = Path(scratch) / f"boolean-{label}.c"
-                    source.write_text(
+                    _ = source.write_text(
                         original.replace(
                             condition,
-                            f"unsigned even = {expression};\n        if (even) {{",
+                            source_fragment(
+                                f"unsigned even = {expression};\n",
+                                "        if (even) {",
+                            ),
                         )
                     )
                     guest = source.with_suffix(".malbolge")
@@ -5191,7 +5520,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "impure-call": "((putchar(70) & 1) == 0)",
             }.items():
                 source = Path(scratch) / f"invalid-boolean-{label}.c"
-                source.write_text(
+                _ = source.write_text(
                     original.replace(
                         condition,
                         f"unsigned even = {expression};\n        if (even) {{",
@@ -5230,7 +5559,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "boolean-ast.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -5247,7 +5576,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = json.loads(normalized.stdout)
+            parsed = normalized_document(normalized.stdout)
             nodes = parsed["nodes"]
             boolean = next(
                 node
@@ -5285,11 +5614,11 @@ class CompoundCPipelineTests(unittest.TestCase):
                     cast,
                     {
                         "span": {
-                            **cast["span"],
+                            **node_span(cast),
                             "end": {
-                                **cast["span"]["end"],
-                                "byte": cast["span"]["end"]["byte"] + 1,
-                                "column": cast["span"]["end"]["column"] + 1,
+                                **node_span(cast)["end"],
+                                "byte": node_span(cast)["end"]["byte"] + 1,
+                                "column": node_span(cast)["end"]["column"] + 1,
                             },
                         }
                     },
@@ -5297,8 +5626,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             )
             for label, target, update in cases:
                 with self.subTest(case=label):
-                    changed = json.loads(normalized.stdout)
-                    changed["nodes"][target["id"] - 1].update(update)
+                    changed = normalized_document(normalized.stdout)
+                    changed["nodes"][node_index(target)].update(update)
                     guest = Path(scratch) / f"forged-{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -5342,7 +5671,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(transfer=label):
                     source = Path(scratch) / f"compound-{label}.c"
-                    source.write_text(original.replace("b = next;", transfer))
+                    _ = source.write_text(
+                        original.replace("b = next;", transfer)
+                    )
                     guest = Path(scratch) / f"compound-{label}.malbolge"
                     compiled = subprocess.run(
                         [
@@ -5409,7 +5740,7 @@ class CompoundCPipelineTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-bitwise-compound.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "fibonacci-bitwise-compound.malbolge"
             compiled = subprocess.run(
                 [
@@ -5457,7 +5788,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             ):
                 invalid = Path(scratch) / f"{label}.c"
-                invalid.write_text(altered)
+                _ = invalid.write_text(altered)
                 rejected = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -5495,7 +5826,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = json.loads(normalized.stdout)
+            parsed = normalized_document(normalized.stdout)
             target = next(
                 node
                 for node in parsed["nodes"]
@@ -5507,8 +5838,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("forged-parent", {"parent": 2}),
                 ("forged-metadata", {"name": "wrong"}),
             ):
-                changed = json.loads(normalized.stdout)
-                changed["nodes"][target["id"] - 1].update(update)
+                changed = normalized_document(normalized.stdout)
+                changed["nodes"][node_index(target)].update(update)
                 rejected = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -5560,7 +5891,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-wide-compound.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "fibonacci-wide-compound.malbolge"
             compiled = subprocess.run(
                 [
@@ -5609,7 +5940,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             ):
                 invalid = Path(scratch) / f"{label}.c"
-                invalid.write_text(altered)
+                _ = invalid.write_text(altered)
                 rejected = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -5647,7 +5978,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = json.loads(normalized.stdout)
+            parsed = normalized_document(normalized.stdout)
             shift = next(
                 node
                 for node in parsed["nodes"]
@@ -5659,8 +5990,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("wrong-parent", {"parent": 2}),
                 ("unexpected-metadata", {"name": "forged"}),
             ):
-                changed = json.loads(normalized.stdout)
-                changed["nodes"][shift["id"] - 1].update(update)
+                changed = normalized_document(normalized.stdout)
+                changed["nodes"][node_index(shift)].update(update)
                 rejected = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -5688,7 +6019,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         source_text = original.replace("b = next;", "b ^= b ^ next;")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "compound-source.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -5705,7 +6036,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = json.loads(normalized.stdout)
+            parsed = normalized_document(normalized.stdout)
             assignment = next(
                 node
                 for node in parsed["nodes"]
@@ -5738,19 +6069,19 @@ class CompoundCPipelineTests(unittest.TestCase):
                     left,
                     {
                         "span": {
-                            "begin": left["span"]["begin"],
+                            "begin": node_span(left)["begin"],
                             "end": {
-                                **left["span"]["end"],
-                                "byte": left["span"]["end"]["byte"] + 1,
-                                "column": left["span"]["end"]["column"] + 1,
+                                **node_span(left)["end"],
+                                "byte": node_span(left)["end"]["byte"] + 1,
+                                "column": node_span(left)["end"]["column"] + 1,
                             },
                         }
                     },
                 ),
             ):
                 with self.subTest(case=label):
-                    changed = json.loads(normalized.stdout)
-                    changed["nodes"][target["id"] - 1].update(update)
+                    changed = normalized_document(normalized.stdout)
+                    changed["nodes"][node_index(target)].update(update)
                     guest = Path(scratch) / f"{label}.malbolge"
                     refused = subprocess.run(
                         [
@@ -5770,7 +6101,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", refused.stderr, label)
                     self.assertFalse(guest.exists(), label)
             invalid = Path(scratch) / "invalid-compound.c"
-            invalid.write_text(
+            _ = invalid.write_text(
                 original.replace("b = next;", "b /= (next - next);")
             )
             guest = Path(scratch) / "invalid-compound.malbolge"
@@ -5822,7 +6153,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     source = Path(scratch) / f"shadowed-{label}.c"
-                    source.write_text(variant)
+                    _ = source.write_text(variant)
                     guest = Path(scratch) / f"shadowed-{label}.malbolge"
                     command = [
                         sys.executable,
@@ -5873,7 +6204,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         text = shadowed_masked_fibonacci_source()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "shadowed-fibonacci.c"
-            source.write_text(text)
+            _ = source.write_text(text)
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -5890,7 +6221,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            parsed = json.loads(normalized.stdout)
+            parsed = normalized_document(normalized.stdout)
             declarations = [
                 node
                 for node in parsed["nodes"]
@@ -5922,8 +6253,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("forged-metadata", inner, {"operation": "="}),
             ):
                 with self.subTest(label=label):
-                    altered = json.loads(normalized.stdout)
-                    altered["nodes"][original["id"] - 1].update(update)
+                    altered = normalized_document(normalized.stdout)
+                    altered["nodes"][node_index(original)].update(update)
                     guest = Path(scratch) / f"{label}.malbolge"
                     result = subprocess.run(
                         [
@@ -5944,11 +6275,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
             updated_text = text.replace(
                 "            unsigned b = (next ^ 0x1AU) & 31U;",
-                "            unsigned b = next & 31U;\n"
-                "            b = b ^ 0x1AU;",
+                source_fragment(
+                    "            unsigned b = next & 31U;\n",
+                    "            b = b ^ 0x1AU;",
+                ),
             )
             rewritten = Path(scratch) / "shadowed-write.c"
-            rewritten.write_text(updated_text)
+            _ = rewritten.write_text(updated_text)
             write_frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -5967,13 +6300,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(
                 write_frontend.returncode, 0, write_frontend.stderr
             )
-            write_nodes = json.loads(write_frontend.stdout)["nodes"]
+            write_nodes = normalized_document(write_frontend.stdout)["nodes"]
             assignments = [
                 node
                 for node in write_nodes
                 if node["kind"] == "binary-expression"
                 and node.get("operation") == "="
-                and node["span"]["begin"]["line"]
+                and node_span(node)["begin"]["line"]
                 == updated_text[: updated_text.index("b = b ^ 0x1AU;")].count(
                     "\n"
                 )
@@ -5987,8 +6320,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                 and node["kind"] == "declaration-reference-expression"
             )
             self.assertNotEqual(written["reference"], outer["reference"])
-            forged = json.loads(write_frontend.stdout)
-            forged["nodes"][written["id"] - 1]["reference"] = outer["reference"]
+            forged = normalized_document(write_frontend.stdout)
+            forged["nodes"][node_index(written)]["reference"] = outer[
+                "reference"
+            ]
             refused = Path(scratch) / "retarget-shadow-write.malbolge"
             attempt = subprocess.run(
                 [
@@ -6008,7 +6343,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertIn(b"Unsupported", attempt.stderr)
             self.assertFalse(refused.exists())
             invalid = Path(scratch) / "shadow-undefined.c"
-            invalid.write_text(
+            _ = invalid.write_text(
                 text.replace("(next ^ 0x1AU) & 31U", "next / 0U")
             )
             guest = Path(scratch) / "undefined.malbolge"
@@ -6048,7 +6383,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-branch-local.c"
-            source.write_text(branch_local_masked_fibonacci_source())
+            _ = source.write_text(branch_local_masked_fibonacci_source())
             guest = Path(scratch) / "fibonacci-branch-local.malbolge"
             compiled = subprocess.run(
                 [
@@ -6095,7 +6430,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-branch-zero.c"
-            source.write_text(zero_trip)
+            _ = source.write_text(zero_trip)
             guest = Path(scratch) / "fibonacci-branch-zero.malbolge"
             command = [
                 sys.executable,
@@ -6134,8 +6469,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                 (
                     "scope-over-depth",
                     zero_trip.replace(
-                        "                unsigned selected = next & 31U;\n"
-                        "                putchar((int)selected);",
+                        source_fragment(
+                            "                unsigned selected = next & 31U;\n",
+                            "                putchar((int)selected);",
+                        ),
                         "{\n" * 5
                         + "unsigned selected = next & 31U;\n"
                         + "putchar((int)selected);\n"
@@ -6145,7 +6482,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     invalid = Path(scratch) / f"invalid-{label}.c"
-                    invalid.write_text(mutant)
+                    _ = invalid.write_text(mutant)
                     refused = Path(scratch) / f"invalid-{label}.malbolge"
                     attempt = subprocess.run(
                         [*command[:-2], str(refused), str(invalid)],
@@ -6235,7 +6572,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-scope.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "fibonacci-scope.malbolge"
             command = [
                 sys.executable,
@@ -6280,7 +6617,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-scope-zero-trip.c"
-            source.write_text(zero_trip)
+            _ = source.write_text(zero_trip)
             guest = Path(scratch) / "fibonacci-scope-zero-trip.malbolge"
             command = [
                 sys.executable,
@@ -6309,7 +6646,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(executed.stdout, b"A")
 
             bad = Path(scratch) / "fibonacci-scope-invalid.c"
-            bad.write_text(
+            _ = bad.write_text(
                 zero_trip.replace(
                     "unsigned transfer = next;",
                     "unsigned transfer = next / 0U;",
@@ -6338,7 +6675,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for _ in range(5):
                 nested = "{\n" + nested + "\n}"
             deep_source = Path(scratch) / "fibonacci-scope-too-deep.c"
-            deep_source.write_text(zero_trip.replace(shallow, nested))
+            _ = deep_source.write_text(zero_trip.replace(shallow, nested))
             deep_guest = Path(scratch) / "fibonacci-scope-too-deep.malbolge"
             too_deep = subprocess.run(
                 [*command[:-2], str(deep_guest), str(deep_source)],
@@ -6433,7 +6770,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-return.c"
-            source.write_text(returning_masked_fibonacci_source())
+            _ = source.write_text(returning_masked_fibonacci_source())
             guest = Path(scratch) / "fibonacci-return.malbolge"
             command = [
                 sys.executable,
@@ -6494,7 +6831,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(loop=loop_kind, selected=selected):
                     label = f"{loop_kind}-{selected}"
                     source = Path(scratch) / f"return-pair-{label}.c"
-                    source.write_text(
+                    _ = source.write_text(
                         returning_pair_source(
                             loop_kind=loop_kind,
                             selected=selected,
@@ -6551,7 +6888,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         text = returning_masked_fibonacci_source()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "conditional-return.c"
-            source.write_text(text)
+            _ = source.write_text(text)
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -6568,7 +6905,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            original = json.loads(normalized.stdout)
+            original = normalized_document(normalized.stdout)
             returns = [
                 node
                 for node in original["nodes"]
@@ -6583,18 +6920,19 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "span",
                     {
                         "span": {
-                            **returns[0]["span"],
+                            **node_span(returns[0]),
                             "end": {
-                                **returns[0]["span"]["end"],
-                                "byte": returns[0]["span"]["end"]["byte"] + 1,
+                                **node_span(returns[0])["end"],
+                                "byte": node_span(returns[0])["end"]["byte"]
+                                + 1,
                             },
                         }
                     },
                 ),
             ):
                 with self.subTest(label=label):
-                    forged = json.loads(normalized.stdout)
-                    forged["nodes"][returns[0]["id"] - 1].update(update)
+                    forged = normalized_document(normalized.stdout)
+                    forged["nodes"][node_index(returns[0])].update(update)
                     guest = Path(scratch) / f"return-{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -6618,8 +6956,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "return-tail",
                     text.replace(
                         "            return;",
-                        "            return;\n"
-                        "            putchar((int)(next & 31U));",
+                        source_fragment(
+                            "            return;\n",
+                            "            putchar((int)(next & 31U));",
+                        ),
                     ),
                 ),
                 (
@@ -6632,7 +6972,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(label=label):
                     invalid_source = Path(scratch) / f"return-{label}.c"
-                    invalid_source.write_text(invalid)
+                    _ = invalid_source.write_text(invalid)
                     guest = Path(scratch) / f"return-{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -6660,8 +7000,11 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
-            for keyword, exit_at in (("break", 6), ("continue", 6)):
-                with self.subTest(keyword=keyword):
+            for keyword, exit_at in (
+                *(("break", index) for index in range(6, 11)),
+                ("continue", 6),
+            ):
+                with self.subTest(keyword=keyword, exit_at=exit_at):
                     source_text = exiting_masked_fibonacci_source(
                         keyword=keyword, iteration=exit_at
                     )
@@ -6679,18 +7022,21 @@ class CompoundCPipelineTests(unittest.TestCase):
                         if index == exit_at and keyword == "break":
                             break
                     self.assertEqual(
-                        len(expected), 7 if keyword == "break" else 12
+                        len(expected), exit_at + 1 if keyword == "break" else 12
                     )
-                    source = Path(scratch) / f"fibonacci-{keyword}.c"
-                    source.write_text(source_text)
-                    guest = Path(scratch) / f"fibonacci-{keyword}.malbolge"
+                    stem = f"fibonacci-{keyword}-{exit_at}"
+                    source = Path(scratch) / f"{stem}.c"
+                    _ = source.write_text(source_text)
+                    native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+                    native.assert_native_cast_oracle(source, bytes(expected))
+                    guest = Path(scratch) / f"{stem}.malbolge"
                     command = [
                         sys.executable,
                         "-B",
                         str(DRIVER),
                         "--repository-tools",
                         "--source-id",
-                        f"tests/fibonacci-{keyword}-exit-v1",
+                        f"tests/{stem}-exit-v1",
                         "--capsule",
                         "--output",
                         str(guest),
@@ -6726,16 +7072,14 @@ class CompoundCPipelineTests(unittest.TestCase):
                     # An effect after the selected exit is not silently dropped.
                     trailing = source_text.replace(
                         f"            {keyword};",
-                        f"            {keyword};\n"
-                        "            putchar((int)(next & 31U));",
+                        source_fragment(
+                            f"            {keyword};\n",
+                            "            putchar((int)(next & 31U));",
+                        ),
                     )
-                    invalid_source = (
-                        Path(scratch) / f"fibonacci-{keyword}-trailing.c"
-                    )
-                    invalid_source.write_text(trailing)
-                    rejected_guest = (
-                        Path(scratch) / f"fibonacci-{keyword}-trailing.malbolge"
-                    )
+                    invalid_source = Path(scratch) / f"{stem}-trailing.c"
+                    _ = invalid_source.write_text(trailing)
+                    rejected_guest = Path(scratch) / f"{stem}-trailing.malbolge"
                     rejected = subprocess.run(
                         [
                             *command[:-2],
@@ -6770,7 +7114,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     break
             self.assertEqual(len(expected), 12)
             source = Path(scratch) / f"while-{keyword}.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / f"while-{keyword}.malbolge"
             command = [
                 sys.executable,
@@ -6804,11 +7148,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
 
             invalid = Path(scratch) / f"while-{keyword}-trailing.c"
-            invalid.write_text(
+            _ = invalid.write_text(
                 source_text.replace(
                     f"            {keyword};",
-                    f"            {keyword};\n"
-                    "            putchar((int)(next & 31U));",
+                    source_fragment(
+                        f"            {keyword};\n",
+                        "            putchar((int)(next & 31U));",
+                    ),
                 )
             )
             rejected_guest = (
@@ -6850,7 +7196,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         text = exiting_masked_fibonacci_do_source(keyword=keyword)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / f"do-{keyword}-fib.c"
-            source.write_text(text)
+            _ = source.write_text(text)
             guest = Path(scratch) / f"do-{keyword}-fib.malbolge"
             command = [
                 sys.executable,
@@ -6883,11 +7229,13 @@ class CompoundCPipelineTests(unittest.TestCase):
                     executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
             invalid = Path(scratch) / f"do-{keyword}-trailing.c"
-            invalid.write_text(
+            _ = invalid.write_text(
                 text.replace(
                     f"            {keyword};",
-                    f"            {keyword};\n"
-                    "            putchar((int)(next & 31U));",
+                    source_fragment(
+                        f"            {keyword};\n",
+                        "            putchar((int)(next & 31U));",
+                    ),
                 )
             )
             rejected_guest = Path(scratch) / f"do-{keyword}-trailing.malbolge"
@@ -6924,11 +7272,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             .replace(induction, "unsigned i = 0U;\n    do {")
             .replace(
                 transfer,
-                f"{transfer}\n"
-                "        i = i + 1U;\n"
-                "        if (i == 2U) {\n"
-                "            break;\n"
-                "        }",
+                source_fragment(
+                    f"{transfer}\n",
+                    "        i = i + 1U;\n",
+                    "        if (i == 2U) {\n",
+                    "            break;\n",
+                    "        }",
+                ),
             )
             .replace("    }\n}", "    } while (i < 3U);\n}")
         )
@@ -6943,7 +7293,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(bytes(oracle), b"Q.")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "do-early-pair.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "do-early-pair.malbolge"
             compiled = subprocess.run(
                 [
@@ -6984,7 +7334,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "do-break-ast.c"
-            source.write_text(
+            _ = source.write_text(
                 exiting_masked_fibonacci_do_source(keyword="break")
             )
             normalized = subprocess.run(
@@ -7003,7 +7353,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            original = json.loads(normalized.stdout)
+            original = normalized_document(normalized.stdout)
             exits = [
                 node
                 for node in original["nodes"]
@@ -7016,8 +7366,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("metadata", {"operation": "="}),
             ):
                 with self.subTest(label=label):
-                    forged = json.loads(normalized.stdout)
-                    forged["nodes"][exits[0]["id"] - 1].update(change)
+                    forged = normalized_document(normalized.stdout)
+                    forged["nodes"][node_index(exits[0])].update(change)
                     guest = Path(scratch) / f"do-exit-forged-{label}.malbolge"
                     refused = subprocess.run(
                         [
@@ -7053,11 +7403,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             induction, "unsigned i = 0U;\n    while (i < 3U) {"
         ).replace(
             transfer,
-            f"{transfer}\n"
-            "        i = i + 1U;\n"
-            "        if (i == 2U) {\n"
-            "            break;\n"
-            "        }",
+            source_fragment(
+                f"{transfer}\n",
+                "        i = i + 1U;\n",
+                "        if (i == 2U) {\n",
+                "            break;\n",
+                "        }",
+            ),
         )
         a, b = 1, 1
         oracle = bytearray()
@@ -7070,7 +7422,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(bytes(oracle), b"Q.")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "while-early-pair.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "while-early-pair.malbolge"
             compiled = subprocess.run(
                 [
@@ -7121,7 +7473,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "while-skipped-break.c"
-            source.write_text(skipped)
+            _ = source.write_text(skipped)
             guest = Path(scratch) / "while-skipped-break.malbolge"
             command = [
                 sys.executable,
@@ -7153,7 +7505,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
             )
             invalid = Path(scratch) / "while-skipped-invalid.c"
-            invalid.write_text(skipped.replace("b = next;", "b = next / 0U;"))
+            _ = invalid.write_text(
+                skipped.replace("b = next;", "b = next / 0U;")
+            )
             rejected_guest = Path(scratch) / "while-skipped-invalid.malbolge"
             refused = subprocess.run(
                 [*command[:-2], str(rejected_guest), str(invalid)],
@@ -7171,7 +7525,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "while-break-forged.c"
-            source.write_text(
+            _ = source.write_text(
                 exiting_masked_fibonacci_while_source(keyword="break")
             )
             normalized = subprocess.run(
@@ -7190,7 +7544,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            original = json.loads(normalized.stdout)
+            original = normalized_document(normalized.stdout)
             exits = [
                 node
                 for node in original["nodes"]
@@ -7203,8 +7557,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("operation", {"operation": "="}),
             ):
                 with self.subTest(label=label):
-                    forged = json.loads(normalized.stdout)
-                    forged["nodes"][exits[0]["id"] - 1].update(change)
+                    forged = normalized_document(normalized.stdout)
+                    forged["nodes"][node_index(exits[0])].update(change)
                     guest = Path(scratch) / f"while-forged-{label}.malbolge"
                     rejected = subprocess.run(
                         [
@@ -7230,7 +7584,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-break-ast.c"
-            source.write_text(
+            _ = source.write_text(
                 exiting_masked_fibonacci_source(keyword="break", iteration=6)
             )
             normalized = subprocess.run(
@@ -7249,7 +7603,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            original = json.loads(normalized.stdout)
+            original = normalized_document(normalized.stdout)
             exits = [
                 node
                 for node in original["nodes"]
@@ -7263,8 +7617,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("unexpected-op", {"operation": "="}),
             ):
                 with self.subTest(label=label):
-                    forged = json.loads(normalized.stdout)
-                    forged["nodes"][target["id"] - 1].update(mutation)
+                    forged = normalized_document(normalized.stdout)
+                    forged["nodes"][node_index(target)].update(mutation)
                     output = Path(scratch) / f"forged-{label}.malbolge"
                     result = subprocess.run(
                         [
@@ -7306,7 +7660,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-for-if.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "unbraced-for-if.malbolge"
             command = [
                 sys.executable,
@@ -7352,14 +7706,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "unsupported-switch-effect",
                     source_text.replace(
                         "            b = next;\n        }\n}",
-                        "            switch (next) { default: b = next; }\n"
-                        "        }\n}",
+                        source_fragment(
+                            "            switch (next) { ",
+                            "default: b = next; }\n",
+                            "        }\n}",
+                        ),
                     ),
                 ),
             ):
                 with self.subTest(label=label):
                     bad = Path(scratch) / f"unbraced-for-if-{label}.c"
-                    bad.write_text(altered_source)
+                    _ = bad.write_text(altered_source)
                     rejected_guest = Path(scratch) / f"{label}.malbolge"
                     rejected = subprocess.run(
                         [*command[:-2], str(rejected_guest), str(bad)],
@@ -7377,7 +7734,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-for-if-ast.c"
-            source.write_text(unbraced_conditional_for_fibonacci_source())
+            _ = source.write_text(unbraced_conditional_for_fibonacci_source())
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -7421,7 +7778,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     candidate = nodes[cast("int", conditional["id"]) - 1]
                     if label == "wrong-parent":
                         candidate["parent"] = 2
-                    elif label in ("outer-tail", "if-tail"):
+                    elif label in {"outer-tail", "if-tail"}:
                         targeted = (
                             nodes[cast("int", outer["id"]) - 1]
                             if label == "outer-tail"
@@ -7485,7 +7842,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-while-if.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "unbraced-while-if.malbolge"
             command = [
                 sys.executable,
@@ -7525,8 +7882,11 @@ class CompoundCPipelineTests(unittest.TestCase):
                     source_text.replace(
                         "            ++i;\n        }\n}",
                         (
-                            "            switch (next) { default: ++i; }\n     "
-                            "   }\n}"
+                            source_fragment(
+                                "            switch (next) { default: ++i; }\n",
+                                "        }\n",
+                                "}",
+                            )
                         ),
                     ),
                 ),
@@ -7534,7 +7894,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(label=label):
                     rejected_guest = Path(scratch) / f"{label}.malbolge"
                     bad = Path(scratch) / f"{label}.c"
-                    bad.write_text(bad_source)
+                    _ = bad.write_text(bad_source)
                     rejected = subprocess.run(
                         [*command[:-2], str(rejected_guest), str(bad)],
                         capture_output=True,
@@ -7551,7 +7911,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-while-if-ast.c"
-            source.write_text(unbraced_conditional_while_fibonacci_source())
+            _ = source.write_text(unbraced_conditional_while_fibonacci_source())
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -7652,7 +8012,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-nested.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "unbraced-nested.malbolge"
             command = [
                 sys.executable,
@@ -7683,7 +8043,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(executed.stdout, expected)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
             bad = Path(scratch) / "unbraced-nested-counter-write.c"
-            bad.write_text(
+            _ = bad.write_text(
                 source_text.replace(
                     "        a = b;", "        row = 0U;\n        a = b;"
                 )
@@ -7707,7 +8067,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "unbraced-nested-ast.c"
-            source.write_text(unbraced_nested_masked_fibonacci_source())
+            _ = source.write_text(unbraced_nested_masked_fibonacci_source())
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -7788,7 +8148,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-nested.c"
-            source.write_text(source_text)
+            _ = source.write_text(source_text)
             guest = Path(scratch) / "fibonacci-nested.malbolge"
             command = [
                 sys.executable,
@@ -7828,7 +8188,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("inner-write", "col = 0U;"),
             ):
                 bad_source = Path(scratch) / f"nested-{label}.c"
-                bad_source.write_text(
+                _ = bad_source.write_text(
                     source_text.replace(
                         "        a = b;",
                         f"        {mutation}\n        a = b;",
@@ -7858,7 +8218,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "nested-zero-trip.c"
-            source.write_text(zero_trip)
+            _ = source.write_text(zero_trip)
             guest = Path(scratch) / "nested-zero-trip.malbolge"
             command = [
                 sys.executable,
@@ -7895,7 +8255,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                 )
             bad = Path(scratch) / "nested-shadow-invalid.c"
-            bad.write_text(zero_trip.replace("next ^ 0x1AU", "next / 0U"))
+            _ = bad.write_text(zero_trip.replace("next ^ 0x1AU", "next / 0U"))
             rejected_guest = Path(scratch) / "nested-shadow-invalid.malbolge"
             rejected = subprocess.run(
                 [*command[:-2], str(rejected_guest), str(bad)],
@@ -7914,15 +8274,17 @@ class CompoundCPipelineTests(unittest.TestCase):
         original = nested_masked_fibonacci_source()
         third_level = original.replace(
             "for (unsigned col = 0U; col < 4U; ++col) {",
-            "for (unsigned col = 0U; col < 4U; ++col) {\n"
-            "            for (unsigned deep = 0U; deep < 1U; ++deep) {",
+            source_fragment(
+                "for (unsigned col = 0U; col < 4U; ++col) {\n",
+                "            for (unsigned deep = 0U; deep < 1U; ++deep) {",
+            ),
         ).replace(
             "        b = next;\n        }\n    }",
             "        b = next;\n            }\n        }\n    }",
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "nested-three-level.c"
-            source.write_text(third_level)
+            _ = source.write_text(third_level)
             guest = Path(scratch) / "nested-three-level.malbolge"
             compiled = subprocess.run(
                 [
@@ -7951,7 +8313,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "nested-ast.c"
-            source.write_text(nested_masked_fibonacci_source())
+            _ = source.write_text(nested_masked_fibonacci_source())
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -8053,7 +8415,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         .replace("++i", step)
                     )
                     source = Path(scratch) / f"not-equal-{label}.c"
-                    source.write_text(changed)
+                    _ = source.write_text(changed)
                     guest = Path(scratch) / f"not-equal-{label}.malbolge"
                     compiled = subprocess.run(
                         [
@@ -8113,7 +8475,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "zero-trip-not-equal.c"
-            source.write_text(changed)
+            _ = source.write_text(changed)
             guest = Path(scratch) / "zero-trip-not-equal.malbolge"
             compiled = subprocess.run(
                 [
@@ -8186,7 +8548,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, changed in cases:
                 with self.subTest(label=label):
                     source = Path(scratch) / f"invalid-neq-{label}.c"
-                    source.write_text(changed)
+                    _ = source.write_text(changed)
                     guest = Path(scratch) / f"invalid-neq-{label}.malbolge"
                     attempted = subprocess.run(
                         [
@@ -8215,7 +8577,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         unequal = MASKED_FIBONACCI.read_text().replace("i < 12U", "i != 12U")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "not-equal-ast.c"
-            source.write_text(unequal)
+            _ = source.write_text(unequal)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -8320,7 +8682,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         .replace("++i", step)
                     )
                     source = Path(scratch) / f"inclusive-{label}.c"
-                    source.write_text(changed)
+                    _ = source.write_text(changed)
                     guest = Path(scratch) / f"inclusive-{label}.malbolge"
                     compiled = subprocess.run(
                         [
@@ -8363,6 +8725,47 @@ class CompoundCPipelineTests(unittest.TestCase):
                             rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
+    def test_eleven_trip_inequality_reaches_guest(self) -> None:
+        """A reachable != bound emits the independently computed recurrence."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = MASKED_FIBONACCI.read_text()
+        self.assertEqual(original.count("i < 12U"), 1)
+        changed = original.replace("i < 12U", "i != 11U")
+        previous, current = 1, 1
+        expected = bytearray()
+        for _ in range(11):
+            following = (previous + current) & 255
+            selected = following if following % 2 == 0 else following ^ 0x1A
+            expected.append(selected & 31)
+            previous, current = current, following
+        oracle = bytes(expected)
+        self.assertEqual(oracle, bytes.fromhex("02191f08170f020d031013"))
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "eleven-trip-inequality.c"
+            _ = source.write_text(changed)
+            native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+            native.assert_native_cast_oracle(source, oracle)
+            guest = source.with_suffix(".malbolge")
+            compiled = native.compile(
+                source, guest, "tests/eleven-trip-inequality-v1"
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(guest.is_file())
+            for supplied in (b"", b"\xff\x00\x80"):
+                executed = subprocess.run(
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(executed.returncode, 0, executed.stderr)
+                self.assertEqual(executed.stdout, oracle)
+                self.assertRegex(
+                    executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
+                )
+
     def test_inclusive_for_induction_rejects_bad_sources(self) -> None:
         """Reject unsafe inclusive loops before writing any output artifact."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
@@ -8373,7 +8776,6 @@ class CompoundCPipelineTests(unittest.TestCase):
             ("thirteen-trips", inclusive.replace("i <= 11U", "i <= 12U")),
             ("wrong-direction", inclusive.replace("++i", "--i")),
             ("wrong-counter", inclusive.replace("++i", "++b")),
-            ("unsupported-test", inclusive.replace("i <= 11U", "i != 11U")),
             (
                 "zero-trip-invalid-shadow",
                 inclusive.replace("i = 0U", "i = 12U").replace(
@@ -8392,7 +8794,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, variant in variants:
                 with self.subTest(label=label):
                     source = Path(scratch) / f"inclusive-invalid-{label}.c"
-                    source.write_text(variant)
+                    _ = source.write_text(variant)
                     guest = (
                         Path(scratch) / f"inclusive-invalid-{label}.malbolge"
                     )
@@ -8424,7 +8826,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         inclusive = original.replace("i < 12U", "i <= 11U")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "inclusive-source.c"
-            source.write_text(inclusive)
+            _ = source.write_text(inclusive)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -8534,7 +8936,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         .replace("++i", step)
                     )
                     source = Path(scratch) / f"countdown-{label}.c"
-                    source.write_text(changed)
+                    _ = source.write_text(changed)
                     guest = Path(scratch) / f"countdown-{label}.malbolge"
                     command = [
                         sys.executable,
@@ -8605,7 +9007,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, variant in variants:
                 with self.subTest(label=label):
                     source = Path(scratch) / f"invalid-{label}.c"
-                    source.write_text(variant)
+                    _ = source.write_text(variant)
                     guest = Path(scratch) / f"invalid-{label}.malbolge"
                     attempt = subprocess.run(
                         [
@@ -8640,7 +9042,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "countdown-ast.c"
-            source.write_text(changed)
+            _ = source.write_text(changed)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -8752,7 +9154,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         changed = MASKED_FIBONACCI.read_text().replace("++i", "i += 1U")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-compound.c"
-            source.write_text(changed)
+            _ = source.write_text(changed)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -8855,7 +9257,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         changed = MASKED_FIBONACCI.read_text().replace("++i", "i++")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-postfix.c"
-            source.write_text(changed)
+            _ = source.write_text(changed)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -8944,7 +9346,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertIn("(next ^ 0x1AU) & 31U", original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "six-bit-fibonacci.c"
-            source.write_text(original.replace("31U", "63U"))
+            _ = source.write_text(original.replace("31U", "63U"))
             guest = Path(scratch) / "six-bit-fibonacci.malbolge"
             command = [
                 sys.executable,
@@ -8977,7 +9379,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
             altered = Path(scratch) / "six-bit-unsupported.c"
-            altered.write_text(
+            _ = altered.write_text(
                 source.read_text().replace(
                     "((next ^ 0x1AU) & 63U)", "((next ^ 0x1AU) / 0U)"
                 )
@@ -8997,10 +9399,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Closed C arithmetic/branch, three actual relocated guest writes."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_three_relocation_branch_stream.c"
-        )
+        source = C_ACCEPTED / "local_three_relocation_branch_stream.c"
         previous, current = 1, 1
         expected = bytearray()
         for _ in range(3):
@@ -9044,7 +9443,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
             invalid = Path(scratch) / "three-relocations-invalid.c"
-            invalid.write_text(
+            _ = invalid.write_text(
                 source.read_text().replace("next * 46U", "next / 0U")
             )
             rejected_guest = Path(scratch) / "rejected.malbolge"
@@ -9065,8 +9464,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_four_relocation_five_output_branch_stream.c"
+            C_ACCEPTED / "local_four_relocation_five_output_branch_stream.c"
         )
         previous, current = 1, 1
         expected = bytearray()
@@ -9114,7 +9512,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     replay.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
             invalid = Path(scratch) / "five-effects-invalid.c"
-            invalid.write_text(
+            _ = invalid.write_text(
                 source.read_text().replace("next / 2U", "next / 0U")
             )
             rejected_guest = Path(scratch) / "rejected.malbolge"
@@ -9140,7 +9538,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(expected, bytes.fromhex("0259"))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-two.c"
-            source.write_text(original.replace("i < 12U", "i < 2U"))
+            _ = source.write_text(original.replace("i < 12U", "i < 2U"))
             guest = Path(scratch) / "fibonacci-two.malbolge"
             compiled = subprocess.run(
                 [
@@ -9229,7 +9627,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             original = SOURCE.read_text()
             self.assertEqual(original.count("next ^ 0x5AU"), 1)
             invalid = Path(scratch) / "fibonacci-selected-div-zero.c"
-            invalid.write_text(original.replace("next ^ 0x5AU", "next / 0U"))
+            _ = invalid.write_text(
+                original.replace("next ^ 0x5AU", "next / 0U")
+            )
             refused_guest = Path(scratch) / "fibonacci-invalid.malbolge"
             rejected = subprocess.run(
                 [
@@ -9261,7 +9661,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(expected, bytes.fromhex("02591b"))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-three-scratch.c"
-            source.write_text(
+            _ = source.write_text(
                 original.replace("i < 12U", "i < 3U").replace(
                     "next ^ 0x5AU", expression
                 )
@@ -9347,7 +9747,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
             # An unsupported source operation must not inherit the witness.
             altered = Path(scratch) / "fibonacci-three-unsupported.c"
-            altered.write_text(
+            _ = altered.write_text(
                 source.read_text().replace("next ^ 0x3DU", "next / 0U")
             )
             refused_guest = (
@@ -9389,7 +9789,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(bytes(expected), bytes((24, 62, 56, 18)))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "fibonacci-four-masked.c"
-            source.write_text(
+            _ = source.write_text(
                 original
                 .replace("i < 12U", "i < 4U")
                 .replace("putchar((int)next);", "putchar((int)(next ^ 26U));")
@@ -9428,7 +9828,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
             # An unsupported C effect may not inherit the source witness.
             altered = Path(scratch) / "fibonacci-four-unsupported.c"
-            altered.write_text(
+            _ = altered.write_text(
                 source.read_text().replace("next ^ 61U", "next / 0U")
             )
             refused_guest = (
@@ -9444,46 +9844,72 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertIn(b"Unsupported", refused.stderr)
             self.assertFalse(refused_guest.exists())
 
-    def test_unmodified_fibonacci_four_byte_prefix_still_refuses(self) -> None:
-        """The P0 original output prefix still lacks a verified guest."""
+    def test_unmodified_fibonacci_four_byte_prefix_reaches_guest(self) -> None:
+        """The original source prefix uses the verified source-revisit path."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
-            self.skipTest("pinned C compiler binaries are not built")
+            self.skipTest("pinned compiler binaries are not built")
         original = SOURCE.read_text()
         self.assertIn("i < 12U", original)
+        expected = reference_bytes()[:4]
+        self.assertEqual(expected, bytes.fromhex("02595f08"))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "original-fibonacci-prefix.c"
-            source.write_text(original.replace("i < 12U", "i < 4U"))
-            guest = Path(scratch) / "original-fibonacci-prefix.malbolge"
+            _ = source.write_text(original.replace("i < 12U", "i < 4U"))
+            native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+            native.assert_native_cast_oracle(source, expected)
+            guest = source.with_suffix(".malbolge")
+            command = [
+                sys.executable,
+                "-B",
+                str(DRIVER),
+                "--repository-tools",
+                "--max-wall-seconds",
+                "45",
+                "--source-id",
+                "tests/original-fibonacci-prefix-four-v1",
+                "--capsule",
+                "--output",
+            ]
             compiled = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(DRIVER),
-                    "--repository-tools",
-                    "--source-id",
-                    "tests/original-fibonacci-prefix-four-v1",
-                    "--capsule",
-                    "--output",
-                    str(guest),
-                    str(source),
-                ],
+                [*command, str(guest), str(source)],
                 check=False,
                 capture_output=True,
-                timeout=180,
+                timeout=60,
             )
-            self.assertNotEqual(compiled.returncode, 0)
-            self.assertIn(b"Layout(UnsupportedEffectTrace)", compiled.stderr)
-            self.assertFalse(
-                guest.exists(), "unwitnessed program published a guest"
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(guest.is_file())
+            for supplied in (b"", bytes((0, 255, 128))):
+                replay = subprocess.run(
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(replay.returncode, 0, replay.stderr)
+                self.assertEqual(replay.stdout, expected)
+                self.assertEqual(replay.stderr, b"malbolge-steps-v1:93\n")
+            invalid = source.with_name("fibonacci-selected-div-zero.c")
+            _ = invalid.write_text(
+                source.read_text().replace("next ^ 0x5AU", "next / 0U")
             )
+            invalid_guest = invalid.with_suffix(".malbolge")
+            refused = subprocess.run(
+                [*command, str(invalid_guest), str(invalid)],
+                check=False,
+                capture_output=True,
+                timeout=60,
+            )
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn(b"Unsupported", refused.stderr)
+            self.assertFalse(invalid_guest.exists())
 
     def test_zero_prefix_conditional_loop_reaches_guest(self) -> None:
         """Real guest output may precede data relocation without host I/O."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ROOT / (
-            "tests/compiler/c-frontend/accepted/"
-            "local_zero_prefix_conditional_stream.c"
+            "tests/compiler/c-frontend/accepted/local_zero_prefix_conditional_stream.c"
         )
         previous, current = 1, 1
         expected = bytearray()
@@ -9530,7 +9956,9 @@ class CompoundCPipelineTests(unittest.TestCase):
             altered = Path(scratch) / "zero-prefix-unsupported.c"
             original = source.read_text()
             self.assertIn("next == 3U", original)
-            altered.write_text(original.replace("next == 3U", "next++ == 3U"))
+            _ = altered.write_text(
+                original.replace("next == 3U", "next++ == 3U")
+            )
             refused_guest = Path(scratch) / "zero-prefix-unsupported.malbolge"
             refused = subprocess.run(
                 [*command[:-2], str(refused_guest), str(altered)],
@@ -9549,8 +9977,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ROOT / (
-            "tests/compiler/c-frontend/accepted/"
-            "local_wrapping_recurrence_stream.c"
+            "tests/compiler/c-frontend/accepted/local_wrapping_recurrence_stream.c"
         )
         original = source.read_text()
         self.assertIn("(0U - (a + b)) * 255U", original)
@@ -9608,11 +10035,58 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertRegex(
                     executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
-            for label, changed in {
-                "unmasked-wide-local": original.replace(
+            # Removing the early mask leaves a full u32 local, but the
+            # restoration expression still reduces it modulo 256.
+            wide = Path(scratch) / "wrapping-wide-local.c"
+            _ = wide.write_text(
+                original.replace(
                     "unsigned next = ((0U - (a + b)) * 255U) & 255U;",
                     "unsigned next = ((0U - (a + b)) * 255U);",
-                ),
+                )
+            )
+            self.assertNotEqual(wide.read_text(), original)
+            a = b = 1
+            wide_expected = bytearray()
+            for _ in range(4):
+                following = a + b
+                next_value = ((-following) * 255) & 0xFFFF_FFFF
+                self.assertGreater(next_value, 255)
+                restored = (
+                    ((~next_value + 1) + next_value * 2) & 0xFFFF_FFFF
+                ) & 255
+                self.assertEqual(restored, following)
+                wide_expected.append(
+                    ((restored * 29 + 251) & 255)
+                    if restored % 2 == 0
+                    else (((restored // 2) * 73 + 119) & 255)
+                )
+                a, b = b, restored
+            self.assertEqual(wide_expected, expected)
+            native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+            native.assert_native_cast_oracle(wide, bytes(wide_expected))
+            wide_guest = wide.with_suffix(".malbolge")
+            compiled = native.compile(
+                wide, wide_guest, "tests/wrapping-wide-local-v1"
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(wide_guest.is_file())
+            for data in (b"", b"\xff\x00\x80"):
+                executed = subprocess.run(
+                    [
+                        str(VM),
+                        str(wide_guest),
+                        "--input-stdin",
+                        "--report-steps",
+                    ],
+                    input=data,
+                    check=False,
+                    capture_output=True,
+                    timeout=30,
+                )
+                self.assertEqual(executed.returncode, 0, executed.stderr)
+                self.assertEqual(executed.stdout, wide_expected)
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:11\n")
+            for label, changed in {
                 "undefined-divisor": original.replace(
                     "restored / 2U", "restored / 0U"
                 ),
@@ -9684,7 +10158,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
             unsupported = Path(scratch) / "wide-loop-divide-zero.c"
-            unsupported.write_text(
+            _ = unsupported.write_text(
                 WIDE_STREAM.read_text().replace("next / 2U", "next / 0U")
             )
             refused_guest = Path(scratch) / "wide-loop-divide-zero.malbolge"
@@ -9755,150 +10229,147 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
 
     def test_repeated_conditional_loop_output_reaches_guest(self) -> None:
+        """A defined selected shift must change the repeated guest output."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_loop_repeated_output.c"
-        )
-        previous, current = 1, 1
-        expected = bytearray()
-        for _ in range(3):
-            following = (previous + current) & 255
-            expected.append(following ^ (58 if following % 2 == 0 else 59))
-            previous, current = current, following
-        self.assertEqual(bytes(expected), b"88>")
+        original = (C_ACCEPTED / "local_loop_repeated_output.c").read_text()
+        self.assertEqual(original.count("next ^ 58U"), 1)
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
-            guest = Path(scratch) / "repeated-loop.malbolge"
-            compiled = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(DRIVER),
-                    "--repository-tools",
-                    "--source-id",
-                    "tests/loop-repeated-output-v1",
-                    "--capsule",
-                    "--output",
-                    str(guest),
-                    str(source),
-                ],
-                check=False,
-                capture_output=True,
-                timeout=90,
+            for label, expression, frozen, steps in (
+                ("original", "next ^ 58U", b"88>", 14),
+                ("shift", "next >> 1U", b"\x018>", 42),
+            ):
+                with self.subTest(label=label):
+                    previous = current = 1
+                    expected = bytearray()
+                    for _ in range(3):
+                        following = (previous + current) & 255
+                        if following & 1:
+                            expected.append(following ^ 59)
+                        elif label == "shift":
+                            expected.append(following >> 1)
+                        else:
+                            expected.append(following ^ 58)
+                        previous, current = current, following
+                    self.assertEqual(expected, frozen)
+                    source = Path(scratch) / f"repeated-{label}.c"
+                    _ = source.write_text(
+                        original.replace("next ^ 58U", expression)
+                    )
+                    native.assert_native_cast_oracle(source, frozen)
+                    guest = source.with_suffix(".malbolge")
+                    compiled = native.compile(
+                        source, guest, f"tests/loop-repeated-{label}-v1"
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    self.assertTrue(guest.is_file())
+                    for supplied in (b"", b"\xff\x00\x80"):
+                        execution = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
+                        )
+                        self.assertEqual(
+                            execution.returncode, 0, execution.stderr
+                        )
+                        self.assertEqual(execution.stdout, frozen)
+                        self.assertEqual(
+                            execution.stderr,
+                            f"malbolge-steps-v1:{steps}\n".encode(),
+                        )
+            undefined = Path(scratch) / "repeated-undefined.c"
+            _ = undefined.write_text(
+                original.replace("next ^ 58U", "next >> 32U")
             )
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            execution = subprocess.run(
-                [str(VM), str(guest), "--report-steps"],
-                check=False,
-                capture_output=True,
-                timeout=30,
-            )
-            self.assertEqual(execution.returncode, 0, execution.stderr)
-            self.assertEqual(execution.stdout, bytes(expected))
-            self.assertRegex(
-                execution.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
-            )
-            # Shifts lie outside the source-proven arithmetic slice;
-            # a modified program must not inherit the valid guest witness.
-            mutated = Path(scratch) / "repeated-mutation.c"
-            mutated.write_text(
-                source.read_text().replace("next ^ 58U", "next >> 1U")
-            )
-            rejected = Path(scratch) / "repeated-mutation.malbolge"
-            refused = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(DRIVER),
-                    "--repository-tools",
-                    "--source-id",
-                    "tests/loop-repeated-mutation-v1",
-                    "--capsule",
-                    "--output",
-                    str(rejected),
-                    str(mutated),
-                ],
-                check=False,
-                capture_output=True,
-                timeout=90,
+            rejected = undefined.with_suffix(".malbolge")
+            refused = native.compile(
+                undefined, rejected, "tests/loop-repeated-undefined-v1"
             )
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn(b"Unsupported", refused.stderr)
             self.assertFalse(rejected.exists())
 
     def test_nonadjacent_equal_loop_bytes_reach_real_guest(self) -> None:
+        """Defined shifts preserve or change independently derived bytes."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = ROOT / (
-            "tests/compiler/c-frontend/accepted/local_loop_nonadjacent_output.c"
-        )
-        previous, current = 1, 1
-        expected = bytearray()
-        for index in range(3):
-            following = (previous + current) & 255
-            expected.append(
-                (following - following) + (90 if index % 2 == 0 else 37)
-            )
-            previous, current = current, following
-        self.assertEqual(bytes(expected), b"Z%Z")
+        original = (C_ACCEPTED / "local_loop_nonadjacent_output.c").read_text()
+        self.assertEqual(original.count("next - next"), 2)
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
-            guest = Path(scratch) / "nonadjacent-loop.malbolge"
-            compiled = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(DRIVER),
-                    "--repository-tools",
-                    "--source-id",
-                    "tests/loop-nonadjacent-output-v1",
-                    "--capsule",
-                    "--output",
-                    str(guest),
-                    str(source),
-                ],
-                check=False,
-                capture_output=True,
-                timeout=90,
+            for label, expression, frozen, steps in (
+                ("original", "next - next", b"Z%Z", 30),
+                ("variable-shift", "next >> next", b"Z%Z", 30),
+                ("constant-shift", "next >> 1U", bytes((91, 38, 92)), 85),
+            ):
+                with self.subTest(label=label):
+                    previous = current = 1
+                    expected = bytearray()
+                    for index in range(3):
+                        following = (previous + current) & 255
+                        if label == "original":
+                            part = following - following
+                        elif label == "variable-shift":
+                            self.assertLess(following, 32)
+                            part = following >> following
+                        else:
+                            part = following >> 1
+                        expected.append(part + (90 if index % 2 == 0 else 37))
+                        previous, current = current, following
+                    self.assertEqual(expected, frozen)
+                    source = Path(scratch) / f"nonadjacent-{label}.c"
+                    _ = source.write_text(
+                        original.replace("next - next", expression)
+                    )
+                    native.assert_native_cast_oracle(source, frozen)
+                    guest = source.with_suffix(".malbolge")
+                    compiled = native.compile(
+                        source, guest, f"tests/loop-nonadjacent-{label}-v1"
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    self.assertTrue(guest.is_file())
+                    for supplied in (b"", b"\xff\x00\x80"):
+                        execution = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            check=False,
+                            capture_output=True,
+                            timeout=30,
+                        )
+                        self.assertEqual(
+                            execution.returncode, 0, execution.stderr
+                        )
+                        self.assertEqual(execution.stdout, frozen)
+                        self.assertEqual(
+                            execution.stderr,
+                            f"malbolge-steps-v1:{steps}\n".encode(),
+                        )
+            # A selected shift by the full C32 width is undefined.
+            mutated = Path(scratch) / "nonadjacent-undefined.c"
+            _ = mutated.write_text(
+                original.replace("next - next", "next >> 32U")
             )
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            execution = subprocess.run(
-                [str(VM), str(guest), "--report-steps"],
-                check=False,
-                capture_output=True,
-                timeout=30,
-            )
-            self.assertEqual(execution.returncode, 0, execution.stderr)
-            self.assertEqual(execution.stdout, bytes(expected))
-            self.assertRegex(
-                execution.stderr,
-                rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
-            )
-            # An unsupported effect must not inherit the verified guest.
-            mutated = Path(scratch) / "nonadjacent-mutation.c"
-            mutated.write_text(
-                source.read_text().replace("next - next", "next >> next")
-            )
-            rejected = Path(scratch) / "nonadjacent-mutation.malbolge"
-            refused = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(DRIVER),
-                    "--repository-tools",
-                    "--source-id",
-                    "tests/loop-nonadjacent-mutation-v1",
-                    "--capsule",
-                    "--output",
-                    str(rejected),
-                    str(mutated),
-                ],
-                check=False,
-                capture_output=True,
-                timeout=90,
+            rejected = mutated.with_suffix(".malbolge")
+            refused = native.compile(
+                mutated, rejected, "tests/loop-nonadjacent-undefined-v1"
             )
             self.assertNotEqual(refused.returncode, 0)
-            self.assertIn(b"Unsupported", refused.stderr)
+            self.assertIn(
+                b"normalized frontend rejected: Unsupported", refused.stderr
+            )
             self.assertFalse(rejected.exists())
 
     def test_three_source_effects_with_identical_bytes_reach_guest(
@@ -9909,8 +10380,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         original = (
             ROOT
             / (
-                "tests/compiler/c-frontend/accepted/"
-                "local_loop_nonadjacent_output.c"
+                "tests/compiler/c-frontend/accepted/local_loop_nonadjacent_output.c"
             )
         ).read_text()
         self.assertIn("+ 90U", original)
@@ -9925,7 +10395,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(bytes(expected), b"888")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "three-equal-loop.c"
-            source.write_text(
+            _ = source.write_text(
                 original.replace("+ 90U", "+ 56U").replace("+ 37U", "+ 56U")
             )
             guest = Path(scratch) / "three-equal-loop.malbolge"
@@ -9959,96 +10429,122 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertRegex(
                     execution.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
-            mutated = Path(scratch) / "three-equal-mutation.c"
-            mutated.write_text(
+            native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+            native.assert_native_cast_oracle(source, bytes(expected))
+            # The three shift counts are 2, 3 and 5, all below C32 width.
+            previous = current = 1
+            shifted_bytes = bytearray()
+            for _ in range(3):
+                following = (previous + current) & 255
+                self.assertLess(following, 32)
+                shifted_bytes.append((following >> following) + 56)
+                previous, current = current, following
+            self.assertEqual(shifted_bytes, b"888")
+            shifted = Path(scratch) / "three-equal-shift.c"
+            _ = shifted.write_text(
                 source.read_text().replace("next - next", "next >> next")
             )
-            rejected = Path(scratch) / "three-equal-mutation.malbolge"
-            refused = subprocess.run(
-                [*command[:-2], str(rejected), str(mutated)],
-                check=False,
-                capture_output=True,
-                timeout=90,
+            native.assert_native_cast_oracle(shifted, bytes(shifted_bytes))
+            shifted_guest = shifted.with_suffix(".malbolge")
+            compiled = native.compile(
+                shifted, shifted_guest, "tests/three-equal-shift-v1"
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(shifted_guest.is_file())
+            for input_bytes in (b"", bytes((255, 0, 128))):
+                execution = subprocess.run(
+                    [
+                        str(VM),
+                        str(shifted_guest),
+                        "--input-stdin",
+                        "--report-steps",
+                    ],
+                    input=input_bytes,
+                    check=False,
+                    capture_output=True,
+                    timeout=30,
+                )
+                self.assertEqual(execution.returncode, 0, execution.stderr)
+                self.assertEqual(execution.stdout, shifted_bytes)
+                self.assertEqual(execution.stderr, b"malbolge-steps-v1:49\n")
+            # A selected shift by the full C32 width is still undefined.
+            mutated = Path(scratch) / "three-equal-mutation.c"
+            _ = mutated.write_text(
+                source.read_text().replace("next - next", "next >> 32U")
+            )
+            rejected = mutated.with_suffix(".malbolge")
+            refused = native.compile(
+                mutated, rejected, "tests/three-equal-undefined-v1"
             )
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn(b"Unsupported", refused.stderr)
             self.assertFalse(rejected.exists())
 
     def test_separate_branch_effects_with_equal_bytes_reach_guest(self) -> None:
+        """Separate branch effects may agree or diverge under defined shifts."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
-        ).read_text()
-        self.assertIn("next ^ 83U", original)
-        self.assertIn("next ^ 45U", original)
-        # Two different C branches and source SSA values converge on 0x38.
-        previous, current = 1, 1
-        expected = bytearray()
-        for _ in range(2):
-            following = (previous + current) & 255
-            expected.append(following ^ (58 if following % 2 == 0 else 59))
-            previous, current = current, following
-        self.assertEqual(bytes(expected), b"88")
+        original = (C_ACCEPTED / "local_loop_distinct_output.c").read_text()
+        self.assertEqual(original.count("next ^ 83U"), 1)
+        self.assertEqual(original.count("next ^ 45U"), 1)
+        equal = original.replace("next ^ 83U", "next ^ 58U").replace(
+            "next ^ 45U", "next ^ 59U"
+        )
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
-            source = Path(scratch) / "equal-branch-loop.c"
-            source.write_text(
-                original.replace("next ^ 83U", "next ^ 58U").replace(
-                    "next ^ 45U", "next ^ 59U"
-                )
-            )
-            guest = Path(scratch) / "equal-branch-loop.malbolge"
-            compiled = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(DRIVER),
-                    "--repository-tools",
-                    "--source-id",
-                    "tests/equal-branch-loop-v1",
-                    "--capsule",
-                    "--output",
-                    str(guest),
-                    str(source),
-                ],
-                check=False,
-                capture_output=True,
-                timeout=90,
-            )
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            execution = subprocess.run(
-                [str(VM), str(guest), "--report-steps"],
-                check=False,
-                capture_output=True,
-                timeout=30,
-            )
-            self.assertEqual(execution.returncode, 0, execution.stderr)
-            self.assertEqual(execution.stdout, bytes(expected))
-            self.assertRegex(
-                execution.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
-            )
-            mutation = Path(scratch) / "unsupported-equal-branch.c"
-            mutation.write_text(
-                source.read_text().replace("next ^ 59U", "next >> 1U")
-            )
-            rejected = Path(scratch) / "unsupported-equal-branch.malbolge"
-            refused = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(DRIVER),
-                    "--repository-tools",
-                    "--source-id",
-                    "tests/equal-branch-mutation-v1",
-                    "--capsule",
-                    "--output",
-                    str(rejected),
-                    str(mutation),
-                ],
-                check=False,
-                capture_output=True,
-                timeout=90,
+            for label, expression, frozen, steps in (
+                ("equal", "next ^ 59U", b"88", 14),
+                ("shift", "next >> 1U", b"8\x01", 24),
+            ):
+                with self.subTest(label=label):
+                    previous = current = 1
+                    expected = bytearray()
+                    for _ in range(2):
+                        following = (previous + current) & 255
+                        if following & 1:
+                            expected.append(
+                                following >> 1
+                                if label == "shift"
+                                else following ^ 59
+                            )
+                        else:
+                            expected.append(following ^ 58)
+                        previous, current = current, following
+                    self.assertEqual(expected, frozen)
+                    source = Path(scratch) / f"separate-{label}.c"
+                    _ = source.write_text(
+                        equal.replace("next ^ 59U", expression)
+                    )
+                    native.assert_native_cast_oracle(source, frozen)
+                    guest = source.with_suffix(".malbolge")
+                    result = native.compile(
+                        source, guest, f"tests/separate-{label}"
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertTrue(guest.is_file())
+                    for data in (b"", b"\xff\x00\x80"):
+                        run = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=data,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
+                        )
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(run.stdout, frozen)
+                        self.assertEqual(
+                            run.stderr, f"malbolge-steps-v1:{steps}\n".encode()
+                        )
+            undefined = Path(scratch) / "separate-undefined.c"
+            _ = undefined.write_text(equal.replace("next ^ 59U", "next >> 32U"))
+            rejected = undefined.with_suffix(".malbolge")
+            refused = native.compile(
+                undefined, rejected, "tests/separate-undefined"
             )
             self.assertNotEqual(refused.returncode, 0)
             self.assertIn(b"Unsupported", refused.stderr)
@@ -10197,79 +10693,89 @@ class CompoundCPipelineTests(unittest.TestCase):
                 executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
             )
 
-    def test_unwitnessed_distinct_loop_stream_does_not_publish_guest(
+    def test_previously_unwitnessed_distinct_loop_stream_reaches_guest(
         self,
     ) -> None:
+        """A previously unwitnessed distinct sequence now reaches real guest."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (
-            ROOT
-            / "tests/compiler/c-frontend/accepted/local_loop_distinct_output.c"
-        ).read_text()
-        self.assertIn("next ^ 83U", original)
+        original = (C_ACCEPTED / "local_loop_distinct_output.c").read_text()
+        self.assertEqual(original.count("next ^ 83U"), 1)
+        a = b = 1
+        expected = bytearray()
+        for _ in range(2):
+            following = (a + b) & 255
+            expected.append(following ^ (45 if following & 1 else 82))
+            a, b = b, following
+        self.assertEqual(expected, b"P.")
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
-            changed = Path(scratch) / "unwitnessed-loop.c"
-            _ = changed.write_text(original.replace("next ^ 83U", "next ^ 82U"))
-            guest = Path(scratch) / "unwitnessed-loop.malbolge"
-            compiled = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(DRIVER),
-                    "--repository-tools",
-                    "--source-id",
-                    "tests/unwitnessed-loop-distinct-output-v1",
-                    "--capsule",
-                    "--output",
-                    str(guest),
-                    str(changed),
-                ],
-                check=False,
-                capture_output=True,
-                timeout=90,
+            source = Path(scratch) / "previously-unwitnessed-loop.c"
+            _ = source.write_text(original.replace("next ^ 83U", "next ^ 82U"))
+            native.assert_native_cast_oracle(source, bytes(expected))
+            guest = source.with_suffix(".malbolge")
+            compiled = native.compile(
+                source, guest, "tests/previously-unwitnessed-loop-v1"
             )
-            self.assertNotEqual(compiled.returncode, 0)
-            self.assertIn(
-                (
-                    b"canonical typed byte bridge rejected: "
-                    b"Layout(UnsupportedEffectTrace)"
-                ),
-                compiled.stderr,
-            )
-            self.assertNotIn(b"normalized frontend rejected", compiled.stderr)
-            self.assertFalse(guest.exists())
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(guest.is_file())
+            for data in (b"", b"\xff\x00\x80"):
+                executed = subprocess.run(
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=data,
+                    check=False,
+                    capture_output=True,
+                    timeout=30,
+                )
+                self.assertEqual(executed.returncode, 0, executed.stderr)
+                self.assertEqual(executed.stdout, expected)
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:28\n")
 
-    def test_nonzero_conditional_loop_stream_does_not_publish_guest(
-        self,
-    ) -> None:
+    def test_nonzero_conditional_loop_stream_reaches_guest(self) -> None:
+        """Check the full mixed zero/nonzero recurrence and refusal boundary."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = LOOP_OUTPUT.read_text()
-        self.assertIn("next - next", original)
+        self.assertEqual(original.count("next - next"), 1)
+        previous = current = 1
+        expected = bytearray()
+        for _ in range(12):
+            following = (previous + current) & 255
+            expected.append((following ^ 1) if following & 1 else 0)
+            previous, current = current, following
+        frozen = bytes.fromhex("000204000c1400365800e878")
+        self.assertEqual(expected, frozen)
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "nonzero-loop.c"
             _ = source.write_text(original.replace("next - next", "next ^ 1U"))
-            guest = Path(scratch) / "nonzero.malbolge"
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-B",
-                    str(DRIVER),
-                    "--repository-tools",
-                    "--source-id",
-                    "tests/unsupported-loop-stream-v1",
-                    "--capsule",
-                    "--output",
-                    str(guest),
-                    str(source),
-                ],
-                check=False,
-                capture_output=True,
-                timeout=90,
+            native.assert_native_cast_oracle(source, frozen)
+            guest = source.with_suffix(".malbolge")
+            result = native.compile(source, guest, "tests/nonzero-loop-v1")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(guest.is_file())
+            for supplied in (b"", b"\xff\x00\x80"):
+                execution = subprocess.run(
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(execution.returncode, 0, execution.stderr)
+                self.assertEqual(execution.stdout, frozen)
+                self.assertEqual(execution.stderr, b"malbolge-steps-v1:109\n")
+            undefined = Path(scratch) / "undefined-loop.c"
+            _ = undefined.write_text(
+                original.replace("next - next", "next / 0U")
             )
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn(b"Unsupported", result.stderr)
-            self.assertFalse(guest.exists())
+            rejected = undefined.with_suffix(".malbolge")
+            refused = native.compile(
+                undefined, rejected, "tests/undefined-loop-v1"
+            )
+            self.assertNotEqual(refused.returncode, 0)
+            self.assertIn(b"Unsupported", refused.stderr)
+            self.assertFalse(rejected.exists())
 
     def test_unsupported_shift_rejects_guest_artifact(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -10550,7 +11056,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         # Independent arithmetic: true (66 ^ 0) ^ 3 => 65;
         # false (67 ^ 0) ^ 1 => 66. Both paths must perform C arithmetic.
         cases = (
-            (original, (60 + 6) ^ 0 ^ 3),
+            (original, (60 + 6) ^ 0 ^ 3, 31),
             (
                 original
                 .replace("unsigned b = 6U;", "unsigned b = 7U;")
@@ -10560,12 +11066,23 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "putchar((int)(result ^ 1U));",
                 ),
                 (60 + 7) ^ 0 ^ 1,
+                69,
+            ),
+            (
+                original.replace(
+                    "putchar((int)(result ^ 3U));",
+                    "putchar((int)(result >> 1U));",
+                ),
+                (60 + 6) >> 1,
+                13,
             ),
         )
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
-            for index, (text, expected) in enumerate(cases):
+            for index, (text, expected, steps) in enumerate(cases):
                 altered = Path(scratch) / f"expression-{index}.c"
                 self.assertEqual(altered.write_text(text), len(text))
+                native.assert_native_cast_oracle(altered, bytes([expected]))
                 guest = Path(scratch) / f"expression-{index}.malbolge"
                 compiled = subprocess.run(
                     [
@@ -10585,22 +11102,30 @@ class CompoundCPipelineTests(unittest.TestCase):
                     timeout=90,
                 )
                 self.assertEqual(compiled.returncode, 0, compiled.stderr)
-                executed = subprocess.run(
-                    [str(VM), str(guest), "--report-steps"],
-                    check=False,
-                    capture_output=True,
-                    timeout=30,
-                )
-                self.assertEqual(executed.returncode, 0, executed.stderr)
-                self.assertEqual(executed.stdout, bytes([expected]))
-                self.assertEqual(
-                    executed.stderr,
-                    f"malbolge-steps-v1:{31 if index == 0 else 69}\n".encode(),
-                )
+                self.assertTrue(guest.is_file())
+                for data in (b"", bytes((0, 255, 128))):
+                    executed = subprocess.run(
+                        [
+                            str(VM),
+                            str(guest),
+                            "--input-stdin",
+                            "--report-steps",
+                        ],
+                        input=data,
+                        check=False,
+                        capture_output=True,
+                        timeout=30,
+                    )
+                    self.assertEqual(executed.returncode, 0, executed.stderr)
+                    self.assertEqual(executed.stdout, bytes([expected]))
+                    self.assertEqual(
+                        executed.stderr,
+                        f"malbolge-steps-v1:{steps}\n".encode(),
+                    )
 
             unsupported = original.replace(
                 "putchar((int)(result ^ 3U));",
-                "putchar((int)(result >> 1U));",
+                "putchar((int)(result >> 32U));",
             )
             altered = Path(scratch) / "unsupported-expression.c"
             _ = altered.write_text(unsupported)
@@ -10744,12 +11269,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_checked_remainder_recurrence_reaches_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_remainder_recurrence_output.c"
-        )
+        source = C_ACCEPTED / "local_remainder_recurrence_output.c"
         a, b = 3, 5
-        observed = []
+        observed: list[int] = []
         for _ in range(3):
             next_value = (a * b) & 255
             observed.append(next_value)
@@ -10795,7 +11317,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             }
             for label, changed in invalid.items():
                 altered = Path(scratch) / f"{label}-remainder.c"
-                altered.write_text(changed)
+                _ = altered.write_text(changed)
                 rejected = Path(scratch) / f"{label}-remainder.malbolge"
                 refused = subprocess.run(
                     [*command[:-2], str(rejected), str(altered)],
@@ -10821,7 +11343,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 (8, 83, [15, 120, 152], 18),
             ):
                 a, b = 3, 5
-                actual = []
+                actual: list[int] = []
                 for _ in range(3):
                     next_value = ((a * b) | mask) & 255
                     actual.append(next_value)
@@ -10838,7 +11360,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "a ^ 66U", f"a ^ {xor_key}U"
                 )
                 candidate = Path(scratch) / f"or-mask-{mask}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = Path(scratch) / f"or-mask-{mask}.malbolge"
                 compiled = subprocess.run(
                     [
@@ -10883,7 +11405,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "side-effect-read": original.replace("a * b", "a * b++"),
             }.items():
                 invalid = Path(scratch) / f"{label}.c"
-                invalid.write_text(changed)
+                _ = invalid.write_text(changed)
                 guest = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -10910,18 +11432,17 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ROOT / (
-            "tests/compiler/c-frontend/accepted/"
-            "local_relational_recurrence_output.c"
+            "tests/compiler/c-frontend/accepted/local_relational_recurrence_output.c"
         )
         original = source.read_text()
         self.assertIn("(next & 8U) < 8U", original)
-        relations = {
-            "<": lambda a, b: a < b,
-            "<=": lambda a, b: a <= b,
-            ">": lambda a, b: a > b,
-            ">=": lambda a, b: a >= b,
-            "!=": lambda a, b: a != b,
-            "==": lambda a, b: a == b,
+        relations: dict[str, Callable[[int, int], bool]] = {
+            "<": comparison.lt,
+            "<=": comparison.le,
+            ">": comparison.gt,
+            ">=": comparison.ge,
+            "!=": comparison.ne,
+            "==": comparison.eq,
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for operator, threshold, expected_branches in (
@@ -10933,7 +11454,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("==", 0, [False, True, True]),
             ):
                 a, b = 3, 5
-                branches = []
+                branches: list[bool] = []
                 for _ in range(3):
                     next_value = ((a * b) << 2) & 255
                     selected = relations[operator](next_value & 8, threshold)
@@ -10956,7 +11477,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "==": "eq",
                 }[operator]
                 candidate = Path(scratch) / f"relational-{relation_name}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = candidate.with_suffix(".malbolge")
                 command = [
                     sys.executable,
@@ -11005,7 +11526,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             }.items():
                 candidate = Path(scratch) / f"invalid-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = candidate.with_suffix(".malbolge")
                 refused = subprocess.run(
                     [
@@ -11032,10 +11553,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A descending unsigned `for` scalar guard evaluates until zero."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_scalar_guard_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_scalar_guard_fibonacci.c"
         original = source.read_text()
         self.assertIn("for (unsigned i = 12U; i; --i)", original)
         a = b = 1
@@ -11087,10 +11605,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A scalar guard may only be the exact protected counter."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_scalar_guard_fibonacci.c"
-        ).read_text()
+        original = (C_ACCEPTED / "local_scalar_guard_fibonacci.c").read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, changed in {
                 "foreign-local": original.replace("i; --i", "b; --i"),
@@ -11100,7 +11615,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             }.items():
                 with self.subTest(source=label):
                     candidate = Path(scratch) / f"invalid-{label}.c"
-                    candidate.write_text(changed)
+                    _ = candidate.write_text(changed)
                     guest = candidate.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
@@ -11126,13 +11641,10 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A normalized scalar guard cannot forge its source or symbol."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_scalar_guard_fibonacci.c"
-        ).read_text()
+        original = (C_ACCEPTED / "local_scalar_guard_fibonacci.c").read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "scalar-guard.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -11149,7 +11661,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=25,
             )
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
-            baseline = json.loads(frontend.stdout)
+            baseline = normalized_document(frontend.stdout)
             loop = next(
                 node
                 for node in baseline["nodes"]
@@ -11173,33 +11685,36 @@ class CompoundCPipelineTests(unittest.TestCase):
             other = next(
                 node
                 for node in baseline["nodes"]
-                if node.get("reference", "").startswith("b@")
+                if node_reference(node).startswith("b@")
             )
             self.assertNotEqual(counter["reference"], other["reference"])
-            for label, edit in {
+            edits: dict[
+                str, Callable[[dict[str, object], dict[str, object]], None]
+            ] = {
                 "guard-operator": lambda g, r: g.update(
                     operation="integral-cast"
                 ),
                 "guard-type": lambda g, r: g.update(type="i32"),
                 "guard-parent": lambda g, r: g.update(parent=loop["parent"]),
-                "guard-byte": lambda g, r: g["span"]["begin"].update(
-                    byte=g["span"]["begin"]["byte"] + 1
+                "guard-byte": lambda g, r: node_span(g)["begin"].update(
+                    byte=node_span(g)["begin"]["byte"] + 1
                 ),
-                "guard-column": lambda g, r: g["span"]["begin"].update(
-                    column=g["span"]["begin"]["column"] + 1
+                "guard-column": lambda g, r: node_span(g)["begin"].update(
+                    column=node_span(g)["begin"]["column"] + 1
                 ),
-                "guard-end-column": lambda g, r: g["span"]["end"].update(
-                    column=g["span"]["end"]["column"] + 1
+                "guard-end-column": lambda g, r: node_span(g)["end"].update(
+                    column=node_span(g)["end"]["column"] + 1
                 ),
                 "read-symbol": lambda g, r: r.update(
                     reference=other["reference"]
                 ),
-                "read-column": lambda g, r: r["span"]["end"].update(
-                    column=r["span"]["end"]["column"] + 1
+                "read-column": lambda g, r: node_span(r)["end"].update(
+                    column=node_span(r)["end"]["column"] + 1
                 ),
-            }.items():
+            }
+            for label, edit in edits.items():
                 with self.subTest(ast=label):
-                    forged = json.loads(frontend.stdout)
+                    forged = normalized_document(frontend.stdout)
                     altered = {node["id"]: node for node in forged["nodes"]}
                     edit(altered[guard["id"]], altered[counter["id"]])
                     guest = Path(scratch) / f"forged-{label}.malbolge"
@@ -11226,10 +11741,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Pinned Clang preserves the three alternative decrement ASTs."""
         if not FRONTEND.is_file():
             self.skipTest("pinned C frontend is not built")
-        original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_scalar_guard_fibonacci.c"
-        ).read_text()
+        original = (C_ACCEPTED / "local_scalar_guard_fibonacci.c").read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, change, kind, operation in (
                 ("postfix", "i--", "unary-expression", "--"),
@@ -11238,7 +11750,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(step=label):
                     source = Path(scratch) / f"scalar-{label}.c"
-                    source.write_text(
+                    _ = source.write_text(
                         original.replace(
                             "i = 12U; i; --i", f"i = 12U; i; {change}"
                         )
@@ -11259,7 +11771,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         timeout=25,
                     )
                     self.assertEqual(parsed.returncode, 0, parsed.stderr)
-                    nodes = json.loads(parsed.stdout)["nodes"]
+                    nodes = normalized_document(parsed.stdout)["nodes"]
                     loop = next(
                         node
                         for node in nodes
@@ -11279,10 +11791,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A pure unsigned scalar may participate in a checked C &&/||."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unsigned_scalar_logic_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_unsigned_scalar_logic_fibonacci.c"
         original = source.read_text()
         predicate = (
             "((~next) & 1U) && (((next & 2U) != 0U) || ((next & 2U) == 0U))"
@@ -11309,7 +11818,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, text in variants.items():
                 with self.subTest(variant=label):
                     candidate = Path(scratch) / f"unsigned-{label}.c"
-                    candidate.write_text(text)
+                    _ = candidate.write_text(text)
                     guest = candidate.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
@@ -11356,8 +11865,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unsigned_scalar_logic_fibonacci.c"
+            C_ACCEPTED / "local_unsigned_scalar_logic_fibonacci.c"
         ).read_text()
         scalar = "((~next) & 1U)"
         self.assertIn(scalar, original)
@@ -11371,7 +11879,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             }.items():
                 with self.subTest(source=label):
                     candidate = Path(scratch) / f"invalid-{label}.c"
-                    candidate.write_text(changed)
+                    _ = candidate.write_text(changed)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -11406,7 +11914,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertIn(b"Unsupported", refused.stderr)
                     self.assertFalse(guest.exists())
             source = Path(scratch) / "forged.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -11425,7 +11933,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.assertEqual(frontend.returncode, 0, frontend.stderr)
             for label, change in {"operator": "==", "type": "u32"}.items():
                 with self.subTest(ast=label):
-                    artifact = json.loads(frontend.stdout)
+                    artifact = normalized_document(frontend.stdout)
                     logical = next(
                         node
                         for node in artifact["nodes"]
@@ -11456,8 +11964,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ROOT / (
-            "tests/compiler/c-frontend/accepted/"
-            "local_logical_recurrence_output.c"
+            "tests/compiler/c-frontend/accepted/local_logical_recurrence_output.c"
         )
         original = source.read_text()
         condition = "((next & 8U) < 8U) && ((b & 4U) != 0U)"
@@ -11478,7 +11985,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, replacement, expected_branches in variants:
                 a, b = 3, 5
-                branches = []
+                branches: list[bool] = []
                 for _ in range(3):
                     next_value = ((a * b) << 2) & 255
                     left = (next_value & 8) < 8
@@ -11498,7 +12005,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "a ^ 254U", f"a ^ {a ^ 65}U"
                 )
                 candidate = Path(scratch) / f"logical-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = candidate.with_suffix(".malbolge")
                 compiled = subprocess.run(
                     [
@@ -11547,7 +12054,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             }.items():
                 candidate = Path(scratch) / f"invalid-logical-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = candidate.with_suffix(".malbolge")
                 refused = subprocess.run(
                     [
@@ -11573,10 +12080,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_unsigned_truthy_conditions_reach_real_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_truthy_condition_recurrence_output.c"
-        )
+        source = C_ACCEPTED / "local_truthy_condition_recurrence_output.c"
         original = source.read_text()
         self.assertIn("if ((next & 8U))", original)
         variants = (
@@ -11586,7 +12090,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, condition, expected_branches in variants:
                 a, b = 3, 5
-                branches = []
+                branches: list[bool] = []
                 for _ in range(3):
                     next_value = ((a * b) << 2) & 255
                     selected = (
@@ -11603,7 +12107,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "a ^ 62U", f"a ^ {a ^ 65}U"
                 )
                 candidate = Path(scratch) / f"truthy-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = candidate.with_suffix(".malbolge")
                 compiled = subprocess.run(
                     [
@@ -11655,7 +12159,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             }.items():
                 candidate = Path(scratch) / f"invalid-truthy-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = candidate.with_suffix(".malbolge")
                 refused = subprocess.run(
                     [
@@ -11681,10 +12185,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_unsigned_truthy_ast_mutations_refuse_publication(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_truthy_condition_recurrence_output.c"
-        )
+        source = C_ACCEPTED / "local_truthy_condition_recurrence_output.c"
         frontend = subprocess.run(
             [
                 str(FRONTEND),
@@ -11755,10 +12256,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_negated_logical_recurrence_reaches_real_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_negated_logical_recurrence_output.c"
-        )
+        source = C_ACCEPTED / "local_negated_logical_recurrence_output.c"
         original = source.read_text()
         condition = "!(((next & 8U) >= 8U) && ((b & 4U) != 0U))"
         self.assertIn(condition, original)
@@ -11778,7 +12276,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, replacement, expected_branches in variants:
                 a, b = 3, 5
-                branches = []
+                branches: list[bool] = []
                 for _ in range(3):
                     next_value = ((a * b) << 2) & 255
                     left = (next_value & 8) >= 8
@@ -11798,7 +12296,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "a ^ 88U", f"a ^ {a ^ 65}U"
                 )
                 candidate = Path(scratch) / f"negated-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = candidate.with_suffix(".malbolge")
                 compiled = subprocess.run(
                     [
@@ -11845,7 +12343,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "bitwise-complement": original.replace("if (!(", "if (~(", 1),
             }.items():
                 candidate = Path(scratch) / f"rejected-negated-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = candidate.with_suffix(".malbolge")
                 refused = subprocess.run(
                     [
@@ -11895,7 +12393,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "unsigned-unary-complete.c"
-            candidate.write_text(original)
+            _ = candidate.write_text(original)
             guest = candidate.with_suffix(".malbolge")
             compiled = subprocess.run(
                 [
@@ -11936,7 +12434,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "signed-cast": original.replace("0U - wide", "0U - (int)wide"),
             }.items():
                 refused_source = Path(scratch) / f"invalid-unary-{label}.c"
-                refused_source.write_text(changed)
+                _ = refused_source.write_text(changed)
                 refused_guest = refused_source.with_suffix(".malbolge")
                 refused = subprocess.run(
                     [
@@ -11964,7 +12462,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "unsigned-unary-ast.c"
-            candidate.write_text(unary_unsigned_masked_fibonacci_source())
+            _ = candidate.write_text(unary_unsigned_masked_fibonacci_source())
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -11987,7 +12485,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 node
                 for node in nodes
                 if node["kind"] == "unary-expression"
-                and node.get("operation") in ("+", "-")
+                and node.get("operation") in {"+", "-"}
             ]
             self.assertEqual(len(unary), 2)
             outer = next(node for node in unary if node["operation"] == "+")
@@ -12281,6 +12779,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertRegex(
                     executed.stderr, rb"^malbolge-steps-v1:[1-9][0-9]*\n$"
                 )
+            # An explicit unsigned conversion of a proven Boolean arm
+            # is now admitted; check the complete changed recurrence.
+            changed = original.replace("next - 1U", "(unsigned)(next > 1U)")
+            candidate = Path(scratch) / "conditional-boolean-arm.c"
+            _ = candidate.write_text(changed)
+            a, b = 3, 5
+            for _ in range(3):
+                following = ((a * b) << 2) & 255
+                a = (
+                    ((following >> 3) ^ 1)
+                    if following & 8
+                    else int(following > 1)
+                )
+                b = following
+            expected = bytes((a ^ 62,))
+            native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+            native.assert_native_cast_oracle(candidate, expected)
+            guest = candidate.with_suffix(".malbolge")
+            compiled = native.compile(candidate, guest, "tests/boolean-arm")
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            for data in (b"", b"\xff\x00\x80"):
+                run = subprocess.run(
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(run.stdout, expected)
             for label, changed in {
                 "impure-condition": original.replace(
                     "next & 8U", "next++ & 8U"
@@ -12291,8 +12819,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "undefined-unselected-arm": original.replace(
                     "next - 1U", "next / (b - b)"
                 ),
-                "unsupported-unsigned-arm": original.replace(
-                    "next - 1U", "(unsigned)(next > 1U)"
+                "unsupported-signed-scalar-arm": original.replace(
+                    "next - 1U", "(unsigned)((int)(next - 1U))"
                 ),
             }.items():
                 candidate = Path(scratch) / f"invalid-conditional-{label}.c"
@@ -12391,10 +12919,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_computed_unsigned_comparison_reaches_real_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_computed_condition_recurrence_output.c"
-        )
+        source = C_ACCEPTED / "local_computed_condition_recurrence_output.c"
         original = source.read_text()
         comparison = "((next & 31U) + (a & 7U)) >= ((b ^ 2U) + 3U)"
         self.assertIn(comparison, original)
@@ -12404,7 +12929,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("less-than", "<", [False, True, True]),
             ):
                 a, b = 3, 5
-                branches = []
+                branches: list[bool] = []
                 for _ in range(3):
                     following = ((a * b) << 2) & 255
                     lhs = (following & 31) + (a & 7)
@@ -12497,10 +13022,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     ) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_computed_condition_recurrence_output.c"
-        )
+        source = C_ACCEPTED / "local_computed_condition_recurrence_output.c"
         frontend = subprocess.run(
             [
                 str(FRONTEND),
@@ -12517,7 +13039,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        canonical = json.loads(frontend.stdout)
+        canonical = normalized_document(frontend.stdout)
         comparisons = [
             node
             for node in canonical["nodes"]
@@ -12531,8 +13053,8 @@ class CompoundCPipelineTests(unittest.TestCase):
             for node in canonical["nodes"]
             if node["parent"] == comparison["id"]
             and node["kind"] == "parenthesized-expression"
-            and node["span"]["begin"]["byte"]
-            > comparison["span"]["begin"]["byte"]
+            and node_span(node)["begin"]["byte"]
+            > node_span(comparison)["begin"]["byte"]
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, field, value in (
@@ -12540,8 +13062,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("bad-rhs-parent", "parent", 0),
                 ("bad-rhs-kind", "kind", "call-expression"),
             ):
-                tampered = json.loads(frontend.stdout)
-                tampered["nodes"][right["id"] - 1][field] = value
+                tampered = normalized_document(frontend.stdout)
+                tampered["nodes"][node_index(right)][field] = value
                 guest = Path(scratch) / f"computed-ast-{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -12564,10 +13086,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_negated_logical_ast_mutations_refuse_publication(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_negated_logical_recurrence_output.c"
-        )
+        source = C_ACCEPTED / "local_negated_logical_recurrence_output.c"
         frontend = subprocess.run(
             [
                 str(FRONTEND),
@@ -12584,7 +13103,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(frontend.returncode, 0, frontend.stderr)
-        normalized = json.loads(frontend.stdout)
+        normalized = normalized_document(frontend.stdout)
         unary_positions = [
             index
             for index, node in enumerate(normalized["nodes"])
@@ -12600,7 +13119,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("wrong-parent", "parent", 0),
                 ("wrong-kind", "kind", "binary-expression"),
             ):
-                altered = json.loads(frontend.stdout)
+                altered = normalized_document(frontend.stdout)
                 altered["nodes"][index][field] = value
                 guest = Path(scratch) / f"rejected-ast-{label}.malbolge"
                 refused = subprocess.run(
@@ -12637,7 +13156,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 (31, 3, 64, [0, 0, 0], 1),
             ):
                 a, b = 3, 5
-                actual_visited = []
+                actual_visited: list[int] = []
                 for _ in range(3):
                     # C unsigned left shift reduces modulo 2**32, then masks.
                     next_value = ((a * b) << left_shift) & 0xFFFFFFFF & 255
@@ -12666,7 +13185,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 candidate = (
                     Path(scratch) / f"shift-{left_shift}-{right_shift}.c"
                 )
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = (
                     Path(scratch) / f"shift-{left_shift}-{right_shift}.malbolge"
                 )
@@ -12717,7 +13236,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             }.items():
                 invalid = Path(scratch) / f"{label}.c"
-                invalid.write_text(changed)
+                _ = invalid.write_text(changed)
                 guest = Path(scratch) / f"{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -12742,12 +13261,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_checked_division_recurrence_reaches_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_division_recurrence_output.c"
-        )
+        source = C_ACCEPTED / "local_division_recurrence_output.c"
         a, b = 3, 5
-        visited = []
+        visited: list[int] = []
         for _ in range(3):
             next_value = (a * b) & 255
             visited.append(next_value)
@@ -12798,7 +13314,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             }
             for label, changed in invalid.items():
                 altered = Path(scratch) / f"{label}-division.c"
-                altered.write_text(changed)
+                _ = altered.write_text(changed)
                 rejected = Path(scratch) / f"{label}-division.malbolge"
                 refused = subprocess.run(
                     [*command[:-2], str(rejected), str(altered)],
@@ -12813,12 +13329,9 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_checked_multiplicative_recurrence_reaches_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_multiplicative_recurrence_output.c"
-        )
+        source = C_ACCEPTED / "local_multiplicative_recurrence_output.c"
         a, b = 3, 5
-        visited = []
+        visited: list[int] = []
         for _ in range(3):
             next_value = (a * b) & 255
             visited.append(next_value)
@@ -12867,7 +13380,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             }
             for label, changed in invalid.items():
                 altered = Path(scratch) / f"{label}-recurrence.c"
-                altered.write_text(changed)
+                _ = altered.write_text(changed)
                 rejected = Path(scratch) / f"{label}-recurrence.malbolge"
                 refused = subprocess.run(
                     [*command[:-2], str(rejected), str(altered)],
@@ -12928,7 +13441,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         original = source.read_text()
         self.assertIn("while (i < 3U)", original)
         a, b = 3, 5
-        taken = []
+        taken: list[bool] = []
         for _ in range(3):
             following = ((a * b) << 2) & 255
             selected = (following & 8) != 0
@@ -12962,7 +13475,7 @@ class CompoundCPipelineTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             pair = Path(scratch) / "while-pair.c"
-            pair.write_text(pair_source)
+            _ = pair.write_text(pair_source)
             for label, candidate, expected in (
                 ("state", source, b"A"),
                 ("stream", pair, bytes(expected_pair)),
@@ -13014,12 +13527,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "beyond-bound": original.replace("i < 3U", "i < 13U"),
                 "side-effecting-test": original.replace("i < 3U", "i++ < 3U"),
                 "undefined-test": original.replace("i < 3U", "(i / 0U) < 3U"),
-                "nested-loop": original.replace(
-                    "i = i + 1U;", "while (i < 3U) { i = i + 1U; }"
-                ),
             }.items():
                 candidate = Path(scratch) / f"rejected-while-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = Path(scratch) / f"rejected-while-{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -13112,14 +13622,13 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ROOT / (
-            "tests/compiler/c-frontend/accepted/"
-            "local_do_while_recurrence_output.c"
+            "tests/compiler/c-frontend/accepted/local_do_while_recurrence_output.c"
         )
         original = source.read_text()
         self.assertIn("} while (i < 3U);", original)
         # Independently replay C's body-before-test semantics.
         a, b, i = 3, 5, 0
-        taken = []
+        taken: list[bool] = []
         while True:
             next_value = ((a * b) << 2) & 255
             branch = (next_value & 8) != 0
@@ -13174,7 +13683,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 if label != selected_label:
                     continue
                 candidate = Path(scratch) / f"do-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = Path(scratch) / f"do-{label}.malbolge"
                 compiled = subprocess.run(
                     [
@@ -13228,8 +13737,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ROOT / (
-            "tests/compiler/c-frontend/accepted/"
-            "local_do_while_recurrence_output.c"
+            "tests/compiler/c-frontend/accepted/local_do_while_recurrence_output.c"
         )
         original = source.read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -13238,12 +13746,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "beyond-bound": original.replace("i < 3U", "i < 13U"),
                 "side-effecting-test": original.replace("i < 3U", "i++ < 3U"),
                 "undefined-test": original.replace("i < 3U", "(i / 0U) < 3U"),
-                "nested-loop": original.replace(
-                    "i = i + 1U;", "while (i < 3U) { i = i + 1U; }"
-                ),
             }.items():
                 candidate = Path(scratch) / f"reject-do-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = Path(scratch) / f"reject-do-{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -13266,12 +13771,57 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertRegex(refused.stderr, rb"Unsupported|FRONTEND-")
                 self.assertFalse(guest.exists(), label)
 
+    def test_bounded_nested_counter_reaches_guest(self) -> None:
+        """The inner while completes the counter before the outer condition."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        # One outer trip: the inner while leaves i == 3.
+        following = ((3 * 5) << 2) & 255
+        a = ((following >> 3) ^ 1) if following & 8 else following - 1
+        expected = bytes((a ^ 62,))
+        self.assertEqual(expected, b"8")
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for loop in ("do_while", "while"):
+                with self.subTest(loop=loop):
+                    original = (
+                        ROOT
+                        / "tests/compiler/c-frontend/accepted"
+                        / f"local_{loop}_recurrence_output.c"
+                    ).read_text()
+                    changed = original.replace(
+                        "i = i + 1U;", "while (i < 3U) { i = i + 1U; }"
+                    )
+                    self.assertNotEqual(changed, original)
+                    candidate = Path(scratch) / f"nested-{loop}.c"
+                    _ = candidate.write_text(changed)
+                    native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+                    native.assert_native_cast_oracle(candidate, expected)
+                    guest = candidate.with_suffix(".malbolge")
+                    compiled = native.compile(
+                        candidate, guest, f"tests/nested-{loop}-v1"
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    for data in (b"", b"\xff\x00\x80"):
+                        run = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=data,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
+                        )
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(run.stdout, expected)
+
     def test_bounded_do_while_forged_ast_refuses_publication(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ROOT / (
-            "tests/compiler/c-frontend/accepted/"
-            "local_do_while_recurrence_output.c"
+            "tests/compiler/c-frontend/accepted/local_do_while_recurrence_output.c"
         )
         frontend = subprocess.run(
             [
@@ -13424,19 +13974,6 @@ class CompoundCPipelineTests(unittest.TestCase):
         ).read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, changed in {
-                "extra-assignment": source.replace(
-                    "a = (next >> 3U) ^ 1U;",
-                    "a = (next >> 3U) ^ 1U;\n            b = 0U;",
-                ),
-                "hidden-effect": source.replace(
-                    "a = (next >> 3U) ^ 1U;",
-                    "a = (next >> 3U) ^ 1U;\n            putchar((int)next);",
-                ),
-                "missing-braces": source.replace(
-                    "if (next & 8U) {\n"
-                    "            a = (next >> 3U) ^ 1U;\n        }",
-                    "if (next & 8U) a = (next >> 3U) ^ 1U;",
-                ),
                 "undefined-arithmetic": source.replace(
                     "a = (next >> 3U) ^ 1U;", "a = next / 0U;"
                 ),
@@ -13465,6 +14002,73 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertRegex(refused.stderr, rb"Unsupported|FRONTEND-")
                 self.assertFalse(guest.exists(), label)
+
+    def test_bounded_if_without_else_additional_effects_reach_guest(
+        self,
+    ) -> None:
+        """Proven branch updates and outputs retain complete C semantics."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        source = (
+            ROOT
+            / "tests/compiler/c-frontend/accepted"
+            / "local_if_without_else_recurrence_output.c"
+        ).read_text()
+        assignment = "a = (next >> 3U) ^ 1U;"
+        variants = {
+            "extra-assignment": source.replace(
+                assignment, f"{assignment}\n            b = 0U;"
+            ),
+            "selected-output": source.replace(
+                assignment, f"{assignment}\n            putchar((int)next);"
+            ),
+            "missing-braces": source.replace(
+                source_fragment(
+                    "if (next & 8U) {\n",
+                    f"            {assignment}\n        }}",
+                ),
+                f"if (next & 8U) {assignment}",
+            ),
+        }
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for label, changed in variants.items():
+                with self.subTest(label=label):
+                    self.assertNotEqual(changed, source)
+                    a, b = 3, 5
+                    output = bytearray()
+                    for _ in range(3):
+                        following = ((a * b) << 2) & 255
+                        if following & 8:
+                            a = (following >> 3) ^ 1
+                            if label == "selected-output":
+                                output.append(following)
+                        b = following
+                    output.append(a ^ 71)
+                    expected = bytes(output)
+                    candidate = Path(scratch) / f"no-else-{label}.c"
+                    _ = candidate.write_text(changed)
+                    native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+                    native.assert_native_cast_oracle(candidate, expected)
+                    guest = candidate.with_suffix(".malbolge")
+                    compiled = native.compile(
+                        candidate, guest, f"tests/no-else-{label}"
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    for data in (b"", b"\xff\x00\x80"):
+                        run = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=data,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
+                        )
+                        self.assertEqual(run.returncode, 0, run.stderr)
+                        self.assertEqual(run.stdout, expected)
 
     def test_bounded_if_without_else_forged_ast_refuses(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
@@ -13584,7 +14188,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ("false-shadow", original.replace("next & 8U", "next & 2U", 1)),
             ):
                 candidate = Path(scratch) / f"zero-trip-{label}.c"
-                candidate.write_text(source)
+                _ = candidate.write_text(source)
                 guest = Path(scratch) / f"zero-trip-{label}.malbolge"
                 compiled = subprocess.run(
                     [
@@ -13627,14 +14231,73 @@ class CompoundCPipelineTests(unittest.TestCase):
                         rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                     )
 
+    def assert_zero_trip_skipped_effects(
+        self, original: str, kind: str
+    ) -> None:
+        """Check accepted, unreachable effect variants against native and VM."""
+        # The initial guard is false, so neither skipped statement can
+        # change the independent three-trip recurrence.
+        a, b = 3, 5
+        for _ in range(3):
+            following = ((a * b) << 2) & 255
+            a = ((following >> 3) ^ 1) if following & 8 else following - 1
+            b = following
+        expected = bytes((a ^ 62,))
+        self.assertEqual(expected, b"A")
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for label, replacement in (
+                ("increment", "next++;"),
+                ("nested", "while (next & 8U) { next = next - 1U; }"),
+            ):
+                with self.subTest(kind=kind, label=label):
+                    self.assertEqual(
+                        original.count("putchar((int)(next ^ 1U));"), 1
+                    )
+                    source = Path(scratch) / f"zero-{kind}-{label}.c"
+                    _ = source.write_text(
+                        original.replace(
+                            "putchar((int)(next ^ 1U));",
+                            replacement,
+                        )
+                    )
+                    native.assert_native_cast_oracle(source, expected)
+                    guest = source.with_suffix(".malbolge")
+                    compiled = native.compile(
+                        source, guest, f"tests/zero-{kind}-{label}-v1"
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    self.assertTrue(guest.is_file())
+                    for data in (b"", b"\xff\x00\x80"):
+                        executed = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=data,
+                            check=False,
+                            capture_output=True,
+                            timeout=30,
+                        )
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
+                        self.assertEqual(executed.stdout, expected)
+                        self.assertEqual(
+                            executed.stderr, b"malbolge-steps-v1:31\n"
+                        )
+
     def test_zero_trip_while_unproved_source_refuses_guest(self) -> None:
-        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
             ROOT
             / "tests/compiler/c-frontend/accepted"
             / "local_zero_trip_while_recurrence_output.c"
         ).read_text()
+        self.assert_zero_trip_skipped_effects(original, "while")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, changed in {
                 "impure-guard": original.replace(
@@ -13643,16 +14306,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "undefined-skipped-expression": original.replace(
                     "putchar((int)(next ^ 1U));", "putchar((int)(next / 0U));"
                 ),
-                "unproved-skipped-effect": original.replace(
-                    "putchar((int)(next ^ 1U));", "next++;"
-                ),
-                "nested-skipped-loop": original.replace(
-                    "putchar((int)(next ^ 1U));",
-                    "while (next & 8U) { next = next - 1U; }",
-                ),
             }.items():
                 source = Path(scratch) / f"invalid-zero-trip-{label}.c"
-                source.write_text(changed)
+                _ = source.write_text(changed)
                 guest = Path(scratch) / f"invalid-zero-trip-{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -13781,7 +14437,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual((visited, i, a ^ 62), ([60, 160, 128], 6, 65))
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "zero-trip-for.c"
-            candidate.write_text(candidate_source)
+            _ = candidate.write_text(candidate_source)
             guest = Path(scratch) / "zero-trip-for.malbolge"
             compiled = subprocess.run(
                 [
@@ -13818,7 +14474,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 )
 
     def test_zero_trip_for_unproved_source_and_ast_refuse(self) -> None:
-        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
             ROOT
@@ -13828,24 +14484,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         source = original.replace(
             "while (i < 3U)", "for (unsigned j = 0U; j < 0U; ++j)"
         )
+        self.assert_zero_trip_skipped_effects(source, "for")
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "zero-trip-for.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             for label, changed in {
-                "skipped-increment": source.replace(
-                    "putchar((int)(next ^ 1U));", "next++;"
-                ),
                 "skipped-zero-divisor": source.replace(
                     "putchar((int)(next ^ 1U));", "putchar((int)(next / 0U));"
-                ),
-                "nested-skipped-loop": source.replace(
-                    "putchar((int)(next ^ 1U));",
-                    "while (next & 8U) { next = next - 1U; }",
                 ),
                 "wrong-counter": source.replace("++j)", "++i)", 1),
             }.items():
                 bad = Path(scratch) / f"invalid-zero-for-{label}.c"
-                bad.write_text(changed)
+                _ = bad.write_text(changed)
                 guest = Path(scratch) / f"invalid-zero-for-{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -14201,8 +14851,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         source = (
             ROOT
             / (
-                "tests/compiler/c-frontend/accepted/"
-                "local_mixed_conditional_output.c"
+                "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
             )
         ).read_text()
 
@@ -14286,14 +14935,74 @@ class CompoundCPipelineTests(unittest.TestCase):
                             rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
+    def test_mixed_conditional_nested_unbraced_guest(self) -> None:
+        """A selected nested write must affect subsequent recurrence bytes."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = (C_ACCEPTED / "local_mixed_conditional_output.c").read_text()
+        assignment = "b = (next + 1U) & 255U;"
+        self.assertEqual(original.count(assignment), 1)
+        self.assertEqual(original.count("i < 2U"), 1)
+        nested = original.replace(assignment, "if (next) b = next;")
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for count, frozen, steps in (
+                (2, b"Q.", 8),
+                (4, b"Q.V%", 24),
+            ):
+                with self.subTest(count=count):
+                    a = b = 1
+                    expected = bytearray()
+                    for index in range(count):
+                        following = (a + b) & 255
+                        if index % 2 == 0:
+                            a = following
+                            expected.append(following ^ 83)
+                        else:
+                            if following:
+                                b = following
+                            expected.append(following ^ 45)
+                    self.assertEqual(expected, frozen)
+                    source = Path(scratch) / f"nested-{count}.c"
+                    _ = source.write_text(
+                        nested.replace("i < 2U", f"i < {count}U")
+                    )
+                    native.assert_native_cast_oracle(source, frozen)
+                    guest = source.with_suffix(".malbolge")
+                    compiled = native.compile(
+                        source, guest, f"tests/mixed-nested-{count}-v1"
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    self.assertTrue(guest.is_file())
+                    for supplied in (b"", b"\xff\x00\x80"):
+                        execution = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            check=False,
+                            capture_output=True,
+                            timeout=30,
+                        )
+                        self.assertEqual(
+                            execution.returncode, 0, execution.stderr
+                        )
+                        self.assertEqual(execution.stdout, frozen)
+                        self.assertEqual(
+                            execution.stderr,
+                            f"malbolge-steps-v1:{steps}\n".encode(),
+                        )
+
     def test_mixed_conditional_rejects_unproved_effects(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = (
             ROOT
             / (
-                "tests/compiler/c-frontend/accepted/"
-                "local_mixed_conditional_output.c"
+                "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
             )
         ).read_text()
         variants = {
@@ -14307,10 +15016,6 @@ class CompoundCPipelineTests(unittest.TestCase):
             "unselected-hidden-call": source.replace(
                 "putchar((int)(next ^ 45U));",
                 'putchar((int)(next ^ 45U)); puts("extra");',
-            ),
-            "unselected-unbraced-branch": source.replace(
-                "b = (next + 1U) & 255U;",
-                "if (next) b = next;",
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -14343,8 +15048,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         source = ROOT / (
-            "tests/compiler/c-frontend/accepted/"
-            "local_mixed_conditional_output.c"
+            "tests/compiler/c-frontend/accepted/local_mixed_conditional_output.c"
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             frontend = subprocess.run(
@@ -14552,6 +15256,77 @@ class CompoundCPipelineTests(unittest.TestCase):
                             rb"^malbolge-steps-v1:[1-9][0-9]*\n$",
                         )
 
+    def test_nested_conditional_standalone_increment_guest(self) -> None:
+        """Only selected unsigned increments affect subsequent output."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned C compiler binaries are not built")
+        original = (
+            C_ACCEPTED / "local_nested_conditional_output.c"
+        ).read_text()
+        self.assertEqual(original.count("b = next;"), 1)
+        self.assertEqual(original.count("i < 2U"), 1)
+        nested = original.replace("b = next;", "b = next; next++;")
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for count, selected_count, frozen, steps in (
+                (2, 0, b"Q.", 8),
+                (4, 1, b"Q.U'", 32),
+            ):
+                with self.subTest(count=count):
+                    a = b = 1
+                    selected = 0
+                    expected = bytearray()
+                    for index in range(count):
+                        following = (a + b) & 255
+                        if index % 2 == 0:
+                            if following % 2 == 0:
+                                a = following
+                                expected.append(following ^ 83)
+                            else:
+                                a = (following + 1) & 255
+                                expected.append(following ^ 84)
+                        elif following % 2:
+                            b = (following + 1) & 255
+                            expected.append(following ^ 45)
+                        else:
+                            b = following
+                            selected += 1
+                            expected.append((following + 1) ^ 44)
+                    self.assertEqual(selected, selected_count)
+                    self.assertEqual(expected, frozen)
+                    source = Path(scratch) / f"increment-{count}.c"
+                    _ = source.write_text(
+                        nested.replace("i < 2U", f"i < {count}U")
+                    )
+                    native.assert_native_cast_oracle(source, frozen)
+                    guest = source.with_suffix(".malbolge")
+                    compiled = native.compile(
+                        source, guest, f"tests/nested-increment-{count}-v1"
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    self.assertTrue(guest.is_file())
+                    for supplied in (b"", b"\xff\x00\x80"):
+                        execution = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=supplied,
+                            check=False,
+                            capture_output=True,
+                            timeout=30,
+                        )
+                        self.assertEqual(
+                            execution.returncode, 0, execution.stderr
+                        )
+                        self.assertEqual(execution.stdout, frozen)
+                        self.assertEqual(
+                            execution.stderr,
+                            f"malbolge-steps-v1:{steps}\n".encode(),
+                        )
+
     def test_nested_conditional_unproved_source_refuses_guest(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -14563,9 +15338,6 @@ class CompoundCPipelineTests(unittest.TestCase):
         variants = {
             "selected-increment": source.replace("a = next;", "a = next++;"),
             "unselected-undefined": source.replace("next ^ 44U", "next / 0U"),
-            "unselected-hidden-increment": source.replace(
-                "b = next;", "b = next; next++;"
-            ),
             "unselected-unsupported-call": source.replace(
                 "b = next;", 'b = next; puts("hidden");'
             ),
@@ -14713,7 +15485,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "unbraced-do-fib.c"
-            candidate.write_text(original)
+            _ = candidate.write_text(original)
             guest = Path(scratch) / "unbraced-do-fib.malbolge"
             compiled = subprocess.run(
                 [
@@ -14746,6 +15518,52 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(execution.stdout, bytes(expected))
                 self.assertEqual(execution.stderr, b"malbolge-steps-v1:47\n")
 
+    def test_unbraced_do_nested_while_conditional_guest(self) -> None:
+        """The inner while completes all trips before the outer do exits."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned compiler binaries are not built")
+        original = unbraced_conditional_do_fibonacci_source()
+        body = original.replace("do\n", "do\n        while (i < 12U)\n")
+        self.assertNotEqual(body, original)
+        a = b = 1
+        expected = bytearray()
+        i = 0
+        outer = 0
+        while True:
+            outer += 1
+            while i < 12:
+                following = (a + b) & 255
+                expected.append((following ^ (26 if following & 1 else 0)) & 31)
+                a, b = b, following
+                i += 1
+            if i >= 12:
+                break
+        self.assertEqual(outer, 1)
+        frozen = bytes.fromhex("02191f08170f020d03101303")
+        self.assertEqual(expected, frozen)
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "unbraced-do-nested-while.c"
+            _ = source.write_text(body)
+            native.assert_native_cast_oracle(source, frozen)
+            guest = source.with_suffix(".malbolge")
+            compiled = native.compile(
+                source, guest, "tests/unbraced-do-nested-while-v1"
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(guest.is_file())
+            for data in (b"", b"\xff\x00\x80"):
+                execution = subprocess.run(
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=data,
+                    check=False,
+                    capture_output=True,
+                    timeout=30,
+                )
+                self.assertEqual(execution.returncode, 0, execution.stderr)
+                self.assertEqual(execution.stdout, frozen)
+                self.assertEqual(execution.stderr, b"malbolge-steps-v1:47\n")
+
     def test_unbraced_do_conditional_fail_closed(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
@@ -14756,12 +15574,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "side-effecting-condition": original.replace(
                     "i < 12U", "i++ < 12U"
                 ),
-                "nested-while": original.replace(
-                    "do\n", "do\n        while (i < 12U)\n"
-                ),
             }.items():
                 candidate = Path(scratch) / f"invalid-unbraced-do-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = Path(scratch) / f"invalid-unbraced-do-{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -14783,7 +15598,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertFalse(guest.exists(), label)
             candidate = Path(scratch) / "unbraced-do-ast.c"
-            candidate.write_text(original)
+            _ = candidate.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -14868,7 +15683,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             candidate = Path(scratch) / "unbraced-do-for.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             guest = Path(scratch) / "unbraced-do-for.malbolge"
             compiled = subprocess.run(
                 [
@@ -14916,7 +15731,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
             }.items():
                 candidate = Path(scratch) / f"invalid-do-for-{label}.c"
-                candidate.write_text(changed)
+                _ = candidate.write_text(changed)
                 guest = Path(scratch) / f"invalid-do-for-{label}.malbolge"
                 refused = subprocess.run(
                     [
@@ -14938,7 +15753,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertNotEqual(refused.returncode, 0, label)
                 self.assertFalse(guest.exists(), label)
             candidate = Path(scratch) / "unbraced-do-for-ast.c"
-            candidate.write_text(source)
+            _ = candidate.write_text(source)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -15022,9 +15837,11 @@ class CompoundCPipelineTests(unittest.TestCase):
             for keyword in ("continue", "break"):
                 with self.subTest(keyword=keyword):
                     source = Path(scratch) / f"direct-{keyword}.c"
-                    source.write_text(
+                    _ = source.write_text(
                         unbraced_loop_exit_fibonacci_source(keyword)
                     )
+                    native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+                    native.assert_native_cast_oracle(source, bytes(expected))
                     guest = Path(scratch) / f"direct-{keyword}.malbolge"
                     compiled = subprocess.run(
                         [
@@ -15081,16 +15898,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                     ),
                     "dead-suffix": original.replace(
                         f"            {keyword};\n        else {{",
-                        "            {\n"
-                        f"                {keyword};\n"
-                        "                putchar(65);\n"
-                        "            }\n        else {",
+                        source_fragment(
+                            "            {\n",
+                            f"                {keyword};\n",
+                            "                putchar(65);\n",
+                            "            }\n        else {",
+                        ),
                     ),
                 }
                 for label, invalid in source_cases.items():
                     with self.subTest(keyword=keyword, invalid=label):
                         source = Path(scratch) / f"{keyword}-{label}.c"
-                        source.write_text(invalid)
+                        _ = source.write_text(invalid)
                         frontend = subprocess.run(
                             [
                                 str(FRONTEND),
@@ -15131,7 +15950,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         self.assertFalse(guest.exists(), label)
 
                 source = Path(scratch) / f"{keyword}-ast.c"
-                source.write_text(original)
+                _ = source.write_text(original)
                 frontend = subprocess.run(
                     [
                         str(FRONTEND),
@@ -15154,6 +15973,26 @@ class CompoundCPipelineTests(unittest.TestCase):
                     node
                     for node in nodes
                     if node["kind"] == f"{keyword}-statement"
+                )
+                native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+                native.assert_refused(
+                    parsed, Path(scratch) / f"{keyword}-no-source.malbolge"
+                )
+                # The missing semicolon retains all coordinates and even a
+                # recomputed digest. Token proof must still reject it.
+                missing_semicolon = Path(scratch) / f"{keyword}-no-semi.c"
+                invalid = original.replace(f"{keyword};", f"{keyword} ", 1)
+                self.assertNotEqual(invalid, original)
+                self.assertEqual(len(invalid), len(original))
+                _ = missing_semicolon.write_text(invalid)
+                missing_tree = normalized_document(frontend.stdout)
+                missing_tree["source"]["sha256"] = hashlib.sha256(
+                    missing_semicolon.read_bytes()
+                ).hexdigest()
+                native.assert_refused(
+                    missing_tree,
+                    missing_semicolon.with_suffix(".malbolge"),
+                    source=missing_semicolon,
                 )
                 self.assertEqual(
                     next(n for n in nodes if n["id"] == selected["parent"])[
@@ -15220,6 +16059,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                         self.assertNotEqual(rejected.returncode, 0, label)
                         self.assertIn(b"Unsupported", rejected.stderr, label)
                         self.assertFalse(guest.exists(), label)
+                        native.assert_refused(
+                            forged,
+                            Path(scratch)
+                            / f"source-forged-{keyword}-{label}.malbolge",
+                            source=source,
+                        )
 
     def check_switch_local_assignment_guest(
         self,
@@ -15232,7 +16077,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned compiler binaries are not built")
         a, b = 1, 1
         oracle = bytearray()
-        seen = set()
+        seen: set[int] = set()
         for _ in range(12):
             next_value = (a + b) & 255
             seen.add(next_value & 3)
@@ -15248,7 +16093,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         label = f"assign-{int(compound)}-group-{int(grouped)}"
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / f"{label}.c"
-            source.write_text(
+            _ = source.write_text(
                 assigning_switch_fibonacci_source(
                     compound=compound,
                     grouped=grouped,
@@ -15309,7 +16154,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned compiler binaries are not built")
         a, b = 1, 1
         expected = bytearray()
-        seen = set()
+        seen: set[int] = set()
         for _ in range(12):
             following = (a + b) & 255
             seen.add(following & 3)
@@ -15327,7 +16172,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / f"multi-{grouped}-{output_in_arm}.c"
-            source.write_text(
+            _ = source.write_text(
                 multi_effect_switch_fibonacci_source(
                     grouped=grouped,
                     output_in_arm=output_in_arm,
@@ -15383,7 +16228,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         a, b = 1, 1
         oracle = bytearray()
-        dispatched = set()
+        dispatched: set[int] = set()
         for _ in range(12):
             following = (a + b) & 255
             selector = following & 3
@@ -15392,7 +16237,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             carry = 7
             if selector == 0:
                 carry ^= 7
-            if selector in (0, 2):
+            if selector in {0, 2}:
                 selected ^= carry
                 selected ^= 0
             elif selector == 1:
@@ -15407,7 +16252,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "switch-fallthrough.c"
-            source.write_text(fallthrough_switch_fibonacci_source())
+            _ = source.write_text(fallthrough_switch_fibonacci_source())
             guest = source.with_suffix(".malbolge")
             compiled = subprocess.run(
                 [
@@ -15446,13 +16291,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned compiler binaries are not built")
         first, second = 1, 1
         expected = bytearray()
-        dispatched = set()
+        dispatched: set[int] = set()
         for _ in range(12):
             following = (first + second) & 255
             selector = following & 3
             dispatched.add(selector)
             selected = following & 31
-            if selector in (1, 3):
+            if selector in {1, 3}:
                 selected ^= 26
             expected.append(selected)
             first, second = second, following
@@ -15503,36 +16348,45 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_mid_switch_default_fibonacci.c"
+            C_ACCEPTED / "local_mid_switch_default_fibonacci.c"
         ).read_text()
         invalid = {
             "case-to-default-fallthrough": original.replace(
                 (
-                    "            selected ^= 0U;\n            break;\n        "
-                    "default:"
+                    source_fragment(
+                        "            selected ^= 0U;\n",
+                        "            break;\n",
+                        "        default:",
+                    )
                 ),
                 "            selected ^= 0U;\n        default:",
                 1,
             ),
             "default-to-case-fallthrough": original.replace(
                 (
-                    "            selected ^= 26U;\n            break;\n        "
-                    "case 2U:"
+                    source_fragment(
+                        "            selected ^= 26U;\n",
+                        "            break;\n",
+                        "        case 2U:",
+                    )
                 ),
                 "            selected ^= 26U;\n        case 2U:",
                 1,
             ),
             "default-first": original.replace(
-                "        case 0U:\n            selected ^= 0U;\n"
-                "            break;\n        default:",
+                source_fragment(
+                    "        case 0U:\n            selected ^= 0U;\n",
+                    "            break;\n        default:",
+                ),
                 "        default:",
                 1,
             ).replace(
                 "        case 2U:\n",
-                "        case 0U:\n"
-                "            selected ^= 0U;\n            break;\n"
-                "        case 2U:\n",
+                source_fragment(
+                    "        case 0U:\n",
+                    "            selected ^= 0U;\n            break;\n",
+                    "        case 2U:\n",
+                ),
                 1,
             ),
             "default-input": original.replace(
@@ -15547,8 +16401,10 @@ class CompoundCPipelineTests(unittest.TestCase):
                 1,
             ),
             "no-last-break": original.replace(
-                "        case 1U:\n            selected ^= 26U;\n"
-                "            break;\n        }",
+                source_fragment(
+                    "        case 1U:\n            selected ^= 26U;\n",
+                    "            break;\n        }",
+                ),
                 "        case 1U:\n            selected ^= 26U;\n        }",
                 1,
             ),
@@ -15558,7 +16414,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, original)
                     source = Path(scratch) / f"invalid-{label}.c"
-                    source.write_text(contents)
+                    _ = source.write_text(contents)
                     guest = source.with_suffix(".malbolge")
                     result = subprocess.run(
                         [
@@ -15581,7 +16437,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "mid-default-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -15706,7 +16562,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         a, b = 1, 1
         oracle = bytearray()
-        seen = set()
+        seen: set[int] = set()
         for _ in range(12):
             following = (a + b) & 255
             dispatch = following & 3
@@ -15732,10 +16588,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "--capsule",
                     "--output",
                     str(guest),
-                    str(
-                        ROOT / "tests/compiler/c-frontend/accepted/"
-                        "local_default_fallthrough_fibonacci.c"
-                    ),
+                    str(C_ACCEPTED / "local_default_fallthrough_fibonacci.c"),
                 ],
                 capture_output=True,
                 check=False,
@@ -15761,7 +16614,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         first, second = 1, 1
         expected = bytearray()
-        dispatches = set()
+        dispatches: set[int] = set()
         for _ in range(12):
             following = (first + second) & 255
             dispatches.add(following & 3)
@@ -15776,15 +16629,14 @@ class CompoundCPipelineTests(unittest.TestCase):
             bytes(expected), bytes.fromhex("02191f08170f020d03101303")
         )
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_chained_default_fibonacci.c"
+            C_ACCEPTED / "local_chained_default_fibonacci.c"
         ).read_text()
         self.assertIn("case 0U:", original)
         self.assertIn("case 2U:", original)
         self.assertIn("default:", original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "chained-default.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             guest = Path(scratch) / "chained-default.malbolge"
             compiled = subprocess.run(
                 [
@@ -15823,7 +16675,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         previous, current = 1, 1
         oracle = bytearray()
-        seen = set()
+        seen: set[int] = set()
         for _ in range(12):
             following = (previous + current) & 255
             dispatch = following & 3
@@ -15837,8 +16689,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             bytes(oracle), bytes.fromhex("02191f08170f020d03101303")
         )
         source_text = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_three_edge_default_fibonacci.c"
+            C_ACCEPTED / "local_three_edge_default_fibonacci.c"
         ).read_text()
         insertion = "        default:\n            selected ^= carry;"
         self.assertEqual(source_text.count(insertion), 1)
@@ -15853,7 +16704,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         insertion, extras + insertion, 1
                     )
                     source = Path(scratch) / f"chain-{total_cases}.c"
-                    source.write_text(candidate)
+                    _ = source.write_text(candidate)
                     guest = source.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
@@ -15900,8 +16751,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_three_edge_default_fibonacci.c"
+            C_ACCEPTED / "local_three_edge_default_fibonacci.c"
         ).read_text()
         insertion = "        default:\n            selected ^= carry;"
         extras = "".join(
@@ -15927,15 +16777,17 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "input-in-last-case": eight.replace(
                     "        case 7U:\n            selected ^= 0U;",
                     (
-                        "        case 7U:\n            selected = "
-                        "(unsigned)getchar();"
+                        source_fragment(
+                            "        case 7U:\n",
+                            "            selected = (unsigned)getchar();",
+                        )
                     ),
                     1,
                 ),
             }.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-{label}.c"
-                    source.write_text(candidate)
+                    _ = source.write_text(candidate)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -15973,7 +16825,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "eight-case-proof.c"
-            source.write_text(eight)
+            _ = source.write_text(eight)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -16056,8 +16908,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_default_fallthrough_fibonacci.c"
+            C_ACCEPTED / "local_default_fallthrough_fibonacci.c"
         ).read_text()
         invalid = {
             "output-before-default": original.replace(
@@ -16092,7 +16943,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, source_text in invalid.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-{label}.c"
-                    source.write_text(source_text)
+                    _ = source.write_text(source_text)
                     guest = source.with_suffix(".malbolge")
                     rejected = subprocess.run(
                         [
@@ -16115,7 +16966,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "default-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -16167,7 +17018,8 @@ class CompoundCPipelineTests(unittest.TestCase):
                 n
                 for n in original_nodes
                 if n["kind"] == "break-statement"
-                and n["span"]["begin"]["byte"] > default["span"]["end"]["byte"]
+                and node_span(n)["begin"]["byte"]
+                > node_span(default)["end"]["byte"]
             )
             self.assertEqual(len(cases), 2)
             for label in (
@@ -16236,7 +17088,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         a, b = 1, 1
         oracle = bytearray()
-        seen = set()
+        seen: set[int] = set()
         for _ in range(12):
             following = (a + b) & 255
             dispatch = following & 3
@@ -16264,10 +17116,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "--capsule",
                     "--output",
                     str(guest),
-                    str(
-                        ROOT / "tests/compiler/c-frontend/accepted/"
-                        "local_chained_switch_fibonacci.c"
-                    ),
+                    str(C_ACCEPTED / "local_chained_switch_fibonacci.c"),
                 ],
                 capture_output=True,
                 check=False,
@@ -16291,15 +17140,15 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Reject a longer chain, hidden effects and forged Clang ancestry."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_chained_switch_fibonacci.c"
-        ).read_text()
+        original = (C_ACCEPTED / "local_chained_switch_fibonacci.c").read_text()
         invalid = {
             "output-before-default": original.replace(
                 (
-                    "            selected ^= 0U;\n            break;\n        "
-                    "default:"
+                    source_fragment(
+                        "            selected ^= 0U;\n",
+                        "            break;\n",
+                        "        default:",
+                    )
                 ),
                 "            putchar(65);\n        default:",
                 1,
@@ -16324,7 +17173,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, source_text in invalid.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-{label}.c"
-                    source.write_text(source_text)
+                    _ = source.write_text(source_text)
                     guest = source.with_suffix(".malbolge")
                     rejected = subprocess.run(
                         [
@@ -16347,7 +17196,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "chained-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -16465,8 +17314,11 @@ class CompoundCPipelineTests(unittest.TestCase):
             ),
             "input-before-default": original.replace(
                 (
-                    "            selected ^= 26U;\n            break;\n        "
-                    "default:"
+                    source_fragment(
+                        "            selected ^= 26U;\n",
+                        "            break;\n",
+                        "        default:",
+                    )
                 ),
                 "            selected = (unsigned)getchar();\n        default:",
                 1,
@@ -16488,7 +17340,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, candidate in invalid.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"bad-{label}.c"
-                    source.write_text(candidate)
+                    _ = source.write_text(candidate)
                     guest = source.with_suffix(".malbolge")
                     rejected = subprocess.run(
                         [
@@ -16511,7 +17363,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "fallthrough-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -16631,13 +17483,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         a, b = 1, 1
         oracle = bytearray()
-        seen = set()
+        seen: set[int] = set()
         for _ in range(12):
             following = (a + b) & 255
             dispatch = following & 3
             seen.add(dispatch)
             fallback = (following ^ 26) & 31
-            oracle.append(following & 31 if dispatch in (0, 2) else fallback)
+            oracle.append(following & 31 if dispatch in {0, 2} else fallback)
             a, b = b, following
         self.assertEqual(seen, {0, 1, 2, 3})
         self.assertEqual(
@@ -16647,7 +17499,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for grouped in (False, True):
                 with self.subTest(grouped=grouped):
                     source = Path(scratch) / f"switch-no-default-{grouped}.c"
-                    source.write_text(
+                    _ = source.write_text(
                         switch_without_default_fibonacci_source(grouped=grouped)
                     )
                     guest = source.with_suffix(".malbolge")
@@ -16716,7 +17568,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, text in bad_sources.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-{label}.c"
-                    source.write_text(text)
+                    _ = source.write_text(text)
                     guest = source.with_suffix(".malbolge")
                     rejected = subprocess.run(
                         [
@@ -16738,7 +17590,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(rejected.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "no-default-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -16789,11 +17641,11 @@ class CompoundCPipelineTests(unittest.TestCase):
                         ]
                         end["byte"] -= 1
                         end["column"] -= 1
-                    elif label in (
+                    elif label in {
                         "closing-column",
                         "closing-line",
                         "closing-byte",
-                    ):
+                    }:
                         end = cast(
                             "dict[str, dict[str, int]]", container["span"]
                         )["end"]
@@ -16844,8 +17696,10 @@ class CompoundCPipelineTests(unittest.TestCase):
             bad_sources = {
                 "too-many-effects": original.replace(
                     (
-                        "            transferred = selected ^ 0U;\n            "
-                        "break;"
+                        source_fragment(
+                            "            transferred = selected ^ 0U;\n",
+                            "            break;",
+                        )
                     ),
                     "            transferred = selected ^ 0U;\n"
                     + "            transferred ^= 0U;\n" * 3
@@ -16867,33 +17721,43 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "            putchar((int)transferred);\n        case 1U:",
                     1,
                 ),
-                "output-then-write": multi_effect_switch_fibonacci_source(
+                "post-output-excess": multi_effect_switch_fibonacci_source(
                     output_in_arm=True,
                 ).replace(
                     (
-                        "            putchar((int)transferred);\n            "
-                        "break;"
+                        source_fragment(
+                            "            putchar((int)transferred);\n",
+                            "            break;",
+                        )
                     ),
-                    "            putchar((int)transferred);\n"
-                    "            transferred ^= 0U;\n            break;",
+                    source_fragment(
+                        "            putchar((int)transferred);\n",
+                        "            transferred ^= 0U;\n",
+                        "            transferred ^= 0U;\n            break;",
+                    ),
                     1,
                 ),
                 "second-output": multi_effect_switch_fibonacci_source(
                     output_in_arm=True,
                 ).replace(
                     (
-                        "            putchar((int)transferred);\n            "
-                        "break;"
+                        source_fragment(
+                            "            putchar((int)transferred);\n",
+                            "            break;",
+                        )
                     ),
-                    "            putchar((int)transferred);\n"
-                    "            putchar((int)transferred);\n            break;",
+                    source_fragment(
+                        "            putchar((int)transferred);\n",
+                        "            putchar((int)transferred);\n",
+                        "            break;",
+                    ),
                     1,
                 ),
             }
             for label, text in bad_sources.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-{label}.c"
-                    source.write_text(text)
+                    _ = source.write_text(text)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -16938,7 +17802,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "multi-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -17002,7 +17866,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         sibling["parent"] = first_case["id"]
                     elif label == "sibling-operation":
                         sibling["operation"] = "+="
-                    elif label in ("sibling-start", "sibling-overlap"):
+                    elif label in {"sibling-start", "sibling-overlap"}:
                         span = cast(
                             "dict[str, dict[str, int]]", sibling["span"]
                         )
@@ -17052,6 +17916,54 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertRegex(rejected.stderr, rb"Unsupported|Malformed")
                     self.assertFalse(guest.exists(), label)
 
+    def test_switch_local_assignment_fallthrough_guest(self) -> None:
+        """The following case overwrites the first case's local assignment."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned compiler binaries are not built")
+        original = assigning_switch_fibonacci_source(
+            compound=False, grouped=False
+        )
+        body = original.replace(
+            "            selected = next & 31U;\n            break;",
+            "            selected = next & 31U;",
+            1,
+        )
+        self.assertNotEqual(body, original)
+        a = b = 1
+        expected = bytearray()
+        seen: set[int] = set()
+        for _ in range(12):
+            following = (a + b) & 255
+            selector = following & 3
+            seen.add(selector)
+            expected.append((following ^ (0 if selector == 2 else 26)) & 31)
+            a, b = b, following
+        self.assertEqual(seen, {0, 1, 2, 3})
+        frozen = bytes.fromhex("02191f12170f020d030a1303")
+        self.assertEqual(expected, frozen)
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "switch-local-fallthrough.c"
+            _ = source.write_text(body)
+            native.assert_native_cast_oracle(source, frozen)
+            guest = source.with_suffix(".malbolge")
+            compiled = native.compile(
+                source, guest, "tests/switch-assignment-fallthrough-v1"
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(guest.is_file())
+            for data in (b"", b"\xff\x00\x80"):
+                replay = subprocess.run(
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=data,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(replay.returncode, 0, replay.stderr)
+                self.assertEqual(replay.stdout, frozen)
+                self.assertEqual(replay.stderr, b"malbolge-steps-v1:48\n")
+
     def test_switch_local_assignments_refuse_unproved_effects(self) -> None:
         """Wrong C effects or forged case ancestry cannot publish guest code."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
@@ -17067,11 +17979,6 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ).replace(
                     "            selected = next & 31U;\n            break;",
                     "            ++selected;\n            break;",
-                    1,
-                ),
-                "fallthrough": original.replace(
-                    "            selected = next & 31U;\n            break;",
-                    "            selected = next & 31U;",
                     1,
                 ),
                 "excess-arm-effects": original.replace(
@@ -17091,7 +17998,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(body, original)
                     source = Path(scratch) / f"bad-{label}.c"
-                    source.write_text(body)
+                    _ = source.write_text(body)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -17130,7 +18037,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "switch-local-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -17237,13 +18144,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned C compiler binaries are not built")
         a, b = 1, 1
         expected = bytearray()
-        seen = set()
+        seen: set[int] = set()
         for _ in range(12):
             next_value = (a + b) & 255
             seen.add(next_value & 3)
             expected.append(
                 next_value & 31
-                if (next_value & 3) in (0, 2)
+                if (next_value & 3) in {0, 2}
                 else (next_value ^ 26) & 31
             )
             a, b = b, next_value
@@ -17253,7 +18160,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "grouped-switch.c"
-            source.write_text(grouped_switch_fibonacci_source())
+            _ = source.write_text(grouped_switch_fibonacci_source())
             guest = Path(scratch) / "grouped-switch.malbolge"
             compiled = subprocess.run(
                 [
@@ -17298,8 +18205,11 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "effect-before-label": original.replace(
                     "        case 0U:\n        case 2U:",
                     (
-                        "        case 0U:\n            putchar(65);\n        "
-                        "case 2U:"
+                        source_fragment(
+                            "        case 0U:\n",
+                            "            putchar(65);\n",
+                            "        case 2U:",
+                        )
                     ),
                 ),
                 "break-before-label": original.replace(
@@ -17310,7 +18220,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, body in invalid.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"invalid-{label}.c"
-                    source.write_text(body)
+                    _ = source.write_text(body)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -17348,7 +18258,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(compiled.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "grouped-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             result = subprocess.run(
                 [
                     str(FRONTEND),
@@ -17453,7 +18363,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
         a, b = 1, 1
-        seen = set()
+        seen: set[int] = set()
         expected = bytearray()
         for _ in range(12):
             next_value = (a + b) & 255
@@ -17461,7 +18371,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             seen.add(dispatch)
             expected.append(
                 next_value & 31
-                if dispatch in (0, 2)
+                if dispatch in {0, 2}
                 else (next_value ^ 26) & 31
             )
             a, b = b, next_value
@@ -17471,7 +18381,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "grouped-default.c"
-            source.write_text(grouped_default_switch_fibonacci_source())
+            _ = source.write_text(grouped_default_switch_fibonacci_source())
             guest = Path(scratch) / "grouped-default.malbolge"
             compiled = subprocess.run(
                 [
@@ -17514,8 +18424,11 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "effect-before-default": original.replace(
                     "        case 1U:\n        default:",
                     (
-                        "        case 1U:\n            putchar(65);\n        "
-                        "default:"
+                        source_fragment(
+                            "        case 1U:\n",
+                            "            putchar(65);\n",
+                            "        default:",
+                        )
                     ),
                 ),
                 "break-before-default": original.replace(
@@ -17524,15 +18437,18 @@ class CompoundCPipelineTests(unittest.TestCase):
                 ),
                 "trailing-case": original.replace(
                     "            break;\n        }",
-                    "            break;\n        case 3U:\n"
-                    "            putchar(65);\n            break;\n        }",
+                    source_fragment(
+                        "            break;\n        case 3U:\n",
+                        "            putchar(65);\n",
+                        "            break;\n        }",
+                    ),
                 ),
             }
             for label, body in bad_sources.items():
                 with self.subTest(source=label):
                     self.assertNotEqual(body, original)
                     source = Path(scratch) / f"bad-{label}.c"
-                    source.write_text(body)
+                    _ = source.write_text(body)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -17570,7 +18486,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(compiled.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "grouped-default-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -17678,13 +18594,13 @@ class CompoundCPipelineTests(unittest.TestCase):
             self.skipTest("pinned compiler binaries are not built")
         a, b = 1, 1
         expected = bytearray()
-        cases = set()
+        cases: set[int] = set()
         for _ in range(12):
             next_value = (a + b) & 255
             cases.add(next_value & 3)
             expected.append(
                 next_value & 31
-                if next_value & 3 in (0, 2)
+                if next_value & 3 in {0, 2}
                 else (next_value ^ 26) & 31
             )
             a, b = b, next_value
@@ -17694,7 +18610,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             source = Path(scratch) / "switch-multiway.c"
-            source.write_text(multiway_switch_fibonacci_source())
+            _ = source.write_text(multiway_switch_fibonacci_source())
             guest = Path(scratch) / "switch-multiway.malbolge"
             result = subprocess.run(
                 [
@@ -17742,23 +18658,29 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "        case 2U:\n            putchar(65);\n",
                 ),
                 "default-before-case-with-fallthrough": original.replace(
-                    "        case 2U:\n"
-                    "            putchar((int)(next & 31U));\n"
-                    "            break;\n"
-                    "        default:\n"
-                    "            putchar((int)((next ^ 0x1AU) & 31U));\n"
-                    "            break;",
-                    "        default:\n"
-                    "            putchar((int)((next ^ 0x1AU) & 31U));\n"
-                    "        case 2U:\n"
-                    "            putchar((int)(next & 31U));\n"
-                    "            break;",
+                    source_fragment(
+                        "        case 2U:\n",
+                        "            putchar((int)(next & 31U));\n",
+                        "            break;\n",
+                        "        default:\n",
+                        "            putchar((int)((next ^ 0x1AU) & 31U));\n",
+                        "            break;",
+                    ),
+                    source_fragment(
+                        "        default:\n",
+                        "            putchar((int)((next ^ 0x1AU) & 31U));\n",
+                        "        case 2U:\n",
+                        "            putchar((int)(next & 31U));\n",
+                        "            break;",
+                    ),
                 ),
             }
             extra_cases = "".join(
-                f"        case {value}U:\n"
-                "            putchar(65);\n"
-                "            break;\n"
+                source_fragment(
+                    f"        case {value}U:\n",
+                    "            putchar(65);\n",
+                    "            break;\n",
+                )
                 for value in range(3, 9)
             )
             bad_sources["more-than-eight-cases"] = original.replace(
@@ -17768,7 +18690,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, original)
                     source = Path(scratch) / f"invalid-{label}.c"
-                    source.write_text(contents)
+                    _ = source.write_text(contents)
                     result = subprocess.run(
                         [
                             str(FRONTEND),
@@ -17806,7 +18728,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "multiway-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             result = subprocess.run(
                 [
                     str(FRONTEND),
@@ -17943,7 +18865,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for case_value in (0, 1):
                 with self.subTest(case_value=case_value):
                     source = Path(scratch) / f"switch-{case_value}-fibonacci.c"
-                    source.write_text(
+                    _ = source.write_text(
                         switch_masked_fibonacci_source(case_value=case_value)
                     )
                     guest = Path(scratch) / f"switch-{case_value}.malbolge"
@@ -18006,7 +18928,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, contents in bad_sources.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"bad-{label}.c"
-                    source.write_text(contents)
+                    _ = source.write_text(contents)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -18044,7 +18966,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "switch-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -18159,10 +19081,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Nested while recomputes two local steps each for-loop trip."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_for_while_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_nested_for_while_fibonacci.c"
         previous, current = 1, 1
         expected = bytearray()
         for _ in range(12):
@@ -18189,16 +19108,18 @@ class CompoundCPipelineTests(unittest.TestCase):
             "while (phase < 2U)", "while (phase < 3U)"
         ).replace(
             "            ++phase;\n        }",
-            "            ++phase;\n"
-            "            if (phase == 2U) {\n"
-            "                break;\n"
-            "            }\n"
-            "        }",
+            source_fragment(
+                "            ++phase;\n",
+                "            if (phase == 2U) {\n",
+                "                break;\n",
+                "            }\n",
+                "        }",
+            ),
         )
         self.assertNotEqual(broken, original)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             break_source = Path(scratch) / "nested-for-while-break.c"
-            break_source.write_text(broken)
+            _ = break_source.write_text(broken)
             for label, current_source in (
                 ("condition-exit", source),
                 ("inner-break", break_source),
@@ -18250,8 +19171,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_for_while_fibonacci.c"
+            C_ACCEPTED / "local_nested_for_while_fibonacci.c"
         ).read_text()
         source_mutations = {
             "unbounded-inner": original.replace(
@@ -18265,19 +19185,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "next = a + b;", "next = (unsigned)getchar();"
             ),
             "outer-induction-write": original.replace("++phase;", "++i;"),
-            "third-level-while": original.replace(
-                "            ++phase;",
-                "            while (phase < 1U) {\n"
-                "                while (phase < 1U) { ++phase; }\n"
-                "            }\n"
-                "            ++phase;",
-            ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, contents in source_mutations.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"nested-while-bad-{label}.c"
-                    source.write_text(contents)
+                    _ = source.write_text(contents)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -18312,7 +19225,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertFalse(guest.exists(), label)
 
             source = Path(scratch) / "nested-while-proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -18365,7 +19278,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         target["parent"] = 2
                     elif label == "while-metadata":
                         target["operation"] = "&&"
-                    elif label in ("inner-body-parent", "inner-body-span"):
+                    elif label in {"inner-body-parent", "inner-body-span"}:
                         target = altered[cast("int", inner_body["id"]) - 1]
                         if label == "inner-body-parent":
                             target["parent"] = 2
@@ -18374,7 +19287,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                                 "dict[str, dict[str, int]]", target["span"]
                             )
                             span["end"]["byte"] -= 1
-                    elif label in ("guard-type", "guard-parent"):
+                    elif label in {"guard-type", "guard-parent"}:
                         target = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-type":
                             target["type"] = "u32"
@@ -18401,9 +19314,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                             and n.get("operation") == "++"
                             and any(
                                 child["parent"] == n["id"]
-                                and child.get("reference", "").startswith(
-                                    "phase@"
-                                )
+                                and node_reference(child).startswith("phase@")
                                 for child in altered
                             )
                         )
@@ -18430,8 +19341,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_for_do_while_fibonacci.c"
+            C_ACCEPTED / "local_nested_for_do_while_fibonacci.c"
         ).read_text()
         previous, current = 1, 1
         expected = bytearray()
@@ -18455,19 +19365,23 @@ class CompoundCPipelineTests(unittest.TestCase):
         self.assertEqual(original.count(closing), 1)
         continued = original.replace(
             closing,
-            "            ++phase;\n"
-            "            if (phase == 1U) {\n"
-            "                continue;\n"
-            "            }\n"
-            "        } while (phase < 2U);",
+            source_fragment(
+                "            ++phase;\n",
+                "            if (phase == 1U) {\n",
+                "                continue;\n",
+                "            }\n",
+                "        } while (phase < 2U);",
+            ),
         )
         broken = original.replace(
             closing,
-            "            ++phase;\n"
-            "            if (phase == 2U) {\n"
-            "                break;\n"
-            "            }\n"
-            "        } while (phase < 3U);",
+            source_fragment(
+                "            ++phase;\n",
+                "            if (phase == 2U) {\n",
+                "                break;\n",
+                "            }\n",
+                "        } while (phase < 3U);",
+            ),
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, contents in (
@@ -18477,7 +19391,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             ):
                 with self.subTest(source=label):
                     source = Path(scratch) / f"nested-do-{label}.c"
-                    source.write_text(contents)
+                    _ = source.write_text(contents)
                     guest = source.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
@@ -18524,8 +19438,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_for_do_while_fibonacci.c"
+            C_ACCEPTED / "local_nested_for_do_while_fibonacci.c"
         ).read_text()
         mutations = {
             "unbounded": original.replace(
@@ -18538,18 +19451,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "next = a + b;", "next = (unsigned)getchar();"
             ),
             "outer-induction-write": original.replace("++phase;", "++i;"),
-            "nested-do-over-depth": original.replace(
-                "            ++phase;",
-                "            do { do { ++phase; } while (phase < 1U); } "
-                "while (phase < 1U);\n"
-                "            ++phase;",
-            ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, contents in mutations.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"bad-{label}.c"
-                    source.write_text(contents)
+                    _ = source.write_text(contents)
                     parsed = subprocess.run(
                         [
                             str(FRONTEND),
@@ -18583,7 +19490,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -18636,7 +19543,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         target["parent"] = 2
                     elif label == "do-metadata":
                         target["operation"] = "&&"
-                    elif label in ("body-parent", "body-span"):
+                    elif label in {"body-parent", "body-span"}:
                         target = altered[cast("int", inner_body["id"]) - 1]
                         if label == "body-parent":
                             target["parent"] = 2
@@ -18645,7 +19552,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                                 "dict[str, dict[str, int]]", target["span"]
                             )
                             span["end"]["byte"] -= 1
-                    elif label in ("guard-type", "guard-parent"):
+                    elif label in {"guard-type", "guard-parent"}:
                         target = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-type":
                             target["type"] = "u32"
@@ -18656,9 +19563,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                             n
                             for n in altered
                             if n["kind"] == "declaration-reference-expression"
-                            and n.get("reference", "").startswith("phase@")
-                            and n["span"]["begin"]["line"]
-                            == guard["span"]["begin"]["line"]
+                            and node_reference(n).startswith("phase@")
+                            and node_span(n)["begin"]["line"]
+                            == node_span(guard)["begin"]["line"]
                         )
                         target["reference"] = "foreign@99999"
                     else:
@@ -18669,9 +19576,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                             and n.get("operation") == "++"
                             and any(
                                 child["parent"] == n["id"]
-                                and child.get("reference", "").startswith(
-                                    "phase@"
-                                )
+                                and node_reference(child).startswith("phase@")
                                 for child in altered
                             )
                         )
@@ -18698,8 +19603,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_while_while_fibonacci.c"
+            C_ACCEPTED / "local_nested_while_while_fibonacci.c"
         ).read_text()
         previous, current = 1, 1
         expected = bytearray()
@@ -18723,29 +19627,35 @@ class CompoundCPipelineTests(unittest.TestCase):
             "while (pass < 2U)", "while (pass < 3U)"
         ).replace(
             ending,
-            "                ++pass;\n"
-            "                if (pass == 2U) {\n"
-            "                    break;\n"
-            "                }\n"
-            "            }\n            ++phase;",
+            source_fragment(
+                "                ++pass;\n",
+                "                if (pass == 2U) {\n",
+                "                    break;\n",
+                "                }\n",
+                "            }\n            ++phase;",
+            ),
         )
         inner_continue = source.replace(
             ending,
-            "                ++pass;\n"
-            "                if (pass == 1U) {\n"
-            "                    continue;\n"
-            "                }\n"
-            "            }\n            ++phase;",
+            source_fragment(
+                "                ++pass;\n",
+                "                if (pass == 1U) {\n",
+                "                    continue;\n",
+                "                }\n",
+                "            }\n            ++phase;",
+            ),
         )
         outer_break = source.replace(
             "while (phase < 2U)", "while (phase < 3U)"
         ).replace(
             "            ++phase;\n        }",
-            "            ++phase;\n"
-            "            if (phase == 2U) {\n"
-            "                break;\n"
-            "            }\n"
-            "        }",
+            source_fragment(
+                "            ++phase;\n",
+                "            if (phase == 2U) {\n",
+                "                break;\n",
+                "            }\n",
+                "        }",
+            ),
         )
         self.assertNotEqual(inner_break, source)
         self.assertNotEqual(inner_continue, source)
@@ -18761,7 +19671,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     continue
                 with self.subTest(source=label):
                     source_path = Path(scratch) / f"nested-while-{label}.c"
-                    source_path.write_text(contents)
+                    _ = source_path.write_text(contents)
                     guest = source_path.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
@@ -18820,8 +19730,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_while_while_fibonacci.c"
+            C_ACCEPTED / "local_nested_while_while_fibonacci.c"
         ).read_text()
         mutations = {
             "unbounded-outer": original.replace(
@@ -18837,22 +19746,12 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "next = a + b;", "next = (unsigned)getchar();"
             ),
             "induction-mutation": original.replace("++pass;", "++i;"),
-            "third-level-while": original.replace(
-                "                ++pass;",
-                "                while (pass < 1U) { ++pass; }\n"
-                "                ++pass;",
-            ),
-            "do-inside-while": original.replace(
-                "                ++pass;",
-                "                do { ++pass; } while (pass < 1U);\n"
-                "                ++pass;",
-            ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, contents in mutations.items():
                 with self.subTest(source=label):
                     source = Path(scratch) / f"refuse-{label}.c"
-                    source.write_text(contents)
+                    _ = source.write_text(contents)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -18886,7 +19785,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -18943,7 +19842,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         target["parent"] = 2
                     elif label == "inner-metadata":
                         target["operation"] = "&&"
-                    elif label in ("body-parent", "body-span"):
+                    elif label in {"body-parent", "body-span"}:
                         target = altered[cast("int", inner_body["id"]) - 1]
                         if label == "body-parent":
                             target["parent"] = 2
@@ -18952,7 +19851,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                                 "dict[str, dict[str, int]]", target["span"]
                             )
                             span["end"]["byte"] -= 1
-                    elif label in ("guard-type", "guard-parent"):
+                    elif label in {"guard-type", "guard-parent"}:
                         target = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-type":
                             target["type"] = "u32"
@@ -18963,9 +19862,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                             n
                             for n in altered
                             if n["kind"] == "declaration-reference-expression"
-                            and n.get("reference", "").startswith("pass@")
-                            and n["span"]["begin"]["line"]
-                            == guard["span"]["begin"]["line"]
+                            and node_reference(n).startswith("pass@")
+                            and node_span(n)["begin"]["line"]
+                            == node_span(guard)["begin"]["line"]
                         )
                         target["reference"] = "foreign@99999"
                     elif label == "step-parent":
@@ -18976,9 +19875,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                             and n.get("operation") == "++"
                             and any(
                                 child["parent"] == n["id"]
-                                and child.get("reference", "").startswith(
-                                    "pass@"
-                                )
+                                and node_reference(child).startswith("pass@")
                                 for child in altered
                             )
                         )
@@ -19018,8 +19915,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def _mixed_nested_loop_sources() -> dict[str, str]:
         """Produce complete C without fabricating normalized Clang nodes."""
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_while_do_fibonacci.c"
+            C_ACCEPTED / "local_nested_while_do_fibonacci.c"
         ).read_text()
         outer = "        while (phase < 2U) {"
         inner = "            do {"
@@ -19044,20 +19940,26 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "while (pass < 2U);", "while (pass < 3U);"
             ).replace(
                 "                ++pass;",
-                "                ++pass;\n"
-                "                if (pass == 2U) { break; }",
+                source_fragment(
+                    "                ++pass;\n",
+                    "                if (pass == 2U) { break; }",
+                ),
             ),
             "inner-continue": original.replace(
                 "                ++pass;",
-                "                ++pass;\n"
-                "                if (pass == 1U) { continue; }",
+                source_fragment(
+                    "                ++pass;\n",
+                    "                if (pass == 1U) { continue; }",
+                ),
             ),
             "outer-break": original.replace(
                 "while (phase < 2U) {", "while (phase < 3U) {"
             ).replace(
                 outer_end,
-                "            ++phase;\n"
-                "            if (phase == 2U) { break; }\n        }",
+                source_fragment(
+                    "            ++phase;\n",
+                    "            if (phase == 2U) { break; }\n        }",
+                ),
             ),
         }
 
@@ -19085,7 +19987,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         source = self._mixed_nested_loop_sources()[label]
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             path = Path(scratch) / f"mixed-{label}.c"
-            path.write_text(source)
+            _ = path.write_text(source)
             guest = path.with_suffix(".malbolge")
             compiled = subprocess.run(
                 [
@@ -19155,10 +20057,6 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "next = a + b;", "next = (unsigned)getchar();"
             ),
             "protected-induction-write": original.replace("++pass;", "++i;"),
-            "three-level-do": original.replace(
-                "                ++pass;",
-                "                do { ++pass; } while (pass < 1U);",
-            ),
             "three-level-while": original.replace(
                 "                ++pass;",
                 "                while (pass < 1U) { ++pass; }",
@@ -19168,7 +20066,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, source in mutations.items():
                 with self.subTest(source=label):
                     path = Path(scratch) / f"bad-{label}.c"
-                    path.write_text(source)
+                    _ = path.write_text(source)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -19202,7 +20100,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertNotEqual(refused.returncode, 0, label)
                     self.assertFalse(guest.exists(), label)
             source = Path(scratch) / "proof.c"
-            source.write_text(original)
+            _ = source.write_text(original)
             frontend = subprocess.run(
                 [
                     str(FRONTEND),
@@ -19259,7 +20157,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                         target["parent"] = 2
                     elif label == "inner-metadata":
                         target["operation"] = "&&"
-                    elif label in ("body-parent", "body-span"):
+                    elif label in {"body-parent", "body-span"}:
                         target = altered[cast("int", body["id"]) - 1]
                         if label == "body-parent":
                             target["parent"] = 2
@@ -19268,7 +20166,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                                 "dict[str, dict[str, int]]", target["span"]
                             )
                             span["end"]["byte"] -= 1
-                    elif label in ("guard-type", "guard-parent", "guard-span"):
+                    elif label in {"guard-type", "guard-parent", "guard-span"}:
                         target = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-type":
                             target["type"] = "u32"
@@ -19284,9 +20182,9 @@ class CompoundCPipelineTests(unittest.TestCase):
                             n
                             for n in altered
                             if n["kind"] == "declaration-reference-expression"
-                            and n.get("reference", "").startswith("pass@")
-                            and n["span"]["begin"]["line"]
-                            == guard["span"]["begin"]["line"]
+                            and node_reference(n).startswith("pass@")
+                            and node_span(n)["begin"]["line"]
+                            == node_span(guard)["begin"]["line"]
                         )
                         target["reference"] = "foreign@99999"
                     elif label == "step-parent":
@@ -19297,9 +20195,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                             and n.get("operation") == "++"
                             and any(
                                 child["parent"] == n["id"]
-                                and child.get("reference", "").startswith(
-                                    "pass@"
-                                )
+                                and node_reference(child).startswith("pass@")
                                 for child in altered
                             )
                         )
@@ -19337,8 +20233,7 @@ class CompoundCPipelineTests(unittest.TestCase):
     def _three_level_loop_sources() -> dict[str, str]:
         """Build stateful C variants with three active while/do bodies."""
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_three_level_while_do_fibonacci.c"
+            C_ACCEPTED / "local_three_level_while_do_fibonacci.c"
         ).read_text()
         outer = "            ++phase;\n        }"
         middle = "                ++stage;\n            }"
@@ -19371,27 +20266,36 @@ class CompoundCPipelineTests(unittest.TestCase):
                 "while (pass < 2U);", "while (pass < 3U);"
             ).replace(
                 "                    ++pass;",
-                "                    ++pass;\n"
-                "                    if (pass == 2U) { break; }",
+                source_fragment(
+                    "                    ++pass;\n",
+                    "                    if (pass == 2U) { break; }",
+                ),
             ),
             "inner-continue": original.replace(
                 "                    ++pass;",
-                "                    ++pass;\n"
-                "                    if (pass == 1U) { continue; }",
+                source_fragment(
+                    "                    ++pass;\n",
+                    "                    if (pass == 1U) { continue; }",
+                ),
             ),
             "middle-break": original.replace(
                 "while (stage < 2U)", "while (stage < 3U)"
             ).replace(
                 middle,
-                "                ++stage;\n"
-                "                if (stage == 2U) { break; }\n            }",
+                source_fragment(
+                    "                ++stage;\n",
+                    "                if (stage == 2U) { break; }\n",
+                    "            }",
+                ),
             ),
             "outer-break": original.replace(
                 "while (phase < 2U)", "while (phase < 3U)"
             ).replace(
                 outer,
-                "            ++phase;\n"
-                "            if (phase == 2U) { break; }\n        }",
+                source_fragment(
+                    "            ++phase;\n",
+                    "            if (phase == 2U) { break; }\n        }",
+                ),
             ),
         }
 
@@ -19423,7 +20327,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     continue
                 with self.subTest(source=label):
                     current_source = Path(scratch) / f"{label}.c"
-                    current_source.write_text(source)
+                    _ = current_source.write_text(source)
                     guest = current_source.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
@@ -19489,6 +20393,130 @@ class CompoundCPipelineTests(unittest.TestCase):
     def test_three_level_outer_break_guest(self) -> None:
         self._assert_three_level_mixed_loop_guest("outer-break")
 
+    @staticmethod
+    def _bounded_former_refusal_sources() -> dict[str, str]:
+        """Keep exact earlier negative fixtures now within the grammar."""
+        folder = ROOT / "tests/compiler/c-frontend/accepted"
+        for_while = (folder / "local_nested_for_while_fibonacci.c").read_text()
+        for_do = (folder / "local_nested_for_do_while_fibonacci.c").read_text()
+        double = (folder / "local_nested_while_while_fibonacci.c").read_text()
+        mixed = CompoundCPipelineTests._mixed_nested_loop_sources()["while-do"]
+        return {
+            "switch-output-write": multi_effect_switch_fibonacci_source(
+                output_in_arm=True,
+            ).replace(
+                "            putchar((int)transferred);\n            break;",
+                source_fragment(
+                    "            putchar((int)transferred);\n",
+                    "            transferred ^= 0U;\n            break;",
+                ),
+                1,
+            ),
+            "for-while-third": for_while.replace(
+                "            ++phase;",
+                source_fragment(
+                    "            while (phase < 1U) {\n",
+                    "                while (phase < 1U) { ++phase; }\n",
+                    "            }\n",
+                    "            ++phase;",
+                ),
+            ),
+            "for-do-third": for_do.replace(
+                "            ++phase;",
+                source_fragment(
+                    "            do { do { ++phase; } while (phase < 1U); } ",
+                    "while (phase < 1U);\n",
+                    "            ++phase;",
+                ),
+            ),
+            "double-while-third": double.replace(
+                "                ++pass;",
+                source_fragment(
+                    "                while (pass < 1U) { ++pass; }\n",
+                    "                ++pass;",
+                ),
+            ),
+            "double-while-do": double.replace(
+                "                ++pass;",
+                source_fragment(
+                    "                do { ++pass; } while (pass < 1U);\n",
+                    "                ++pass;",
+                ),
+            ),
+            "mixed-third-do": mixed.replace(
+                "                ++pass;",
+                "                do { ++pass; } while (pass < 1U);",
+            ),
+        }
+
+    def test_bounded_former_refusal_sources_reach_real_guest(self) -> None:
+        """Retain positive evidence rather than deleting stale refusals."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned compiler binaries are not built")
+        # The added loops change the number of redundant inner trips,
+        # but the output is still the Fibonacci value modulo 32, with
+        # its parity selecting the xor. Masking to a byte does not alter
+        # the low five bits of subsequent unsigned additions.
+        a, b = 1, 1
+        expected = bytearray()
+        for _ in range(12):
+            following = (a + b) & 255
+            expected.append(
+                (following ^ 26) & 31 if following & 1 else following & 31
+            )
+            a, b = b, following
+        self.assertEqual(
+            bytes(expected), bytes.fromhex("02191f08170f020d03101303")
+        )
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            for (
+                label,
+                contents,
+            ) in self._bounded_former_refusal_sources().items():
+                with self.subTest(source=label):
+                    source = Path(scratch) / f"{label}.c"
+                    _ = source.write_text(contents)
+                    guest = source.with_suffix(".malbolge")
+                    compiled = subprocess.run(
+                        [
+                            sys.executable,
+                            "-B",
+                            str(DRIVER),
+                            "--repository-tools",
+                            "--source-id",
+                            f"tests/bounded-former-refusal-{label}-v1",
+                            "--capsule",
+                            "--output",
+                            str(guest),
+                            str(source),
+                        ],
+                        capture_output=True,
+                        check=False,
+                        timeout=180,
+                    )
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
+                    self.assertTrue(guest.is_file())
+                    for data in (b"", bytes((0, 255, 128))):
+                        executed = subprocess.run(
+                            [
+                                str(VM),
+                                str(guest),
+                                "--input-stdin",
+                                "--report-steps",
+                            ],
+                            input=data,
+                            capture_output=True,
+                            check=False,
+                            timeout=30,
+                        )
+                        self.assertEqual(
+                            executed.returncode, 0, executed.stderr
+                        )
+                        self.assertEqual(executed.stdout, bytes(expected))
+                        self.assertEqual(
+                            executed.stderr, b"malbolge-steps-v1:47\n"
+                        )
+
     def test_three_level_mixed_loops_refuse_unproved_source(self) -> None:
         """Depth and side-effect limits still fail before guest publication."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
@@ -19498,14 +20526,18 @@ class CompoundCPipelineTests(unittest.TestCase):
         assert original.count("                } while (pass < 2U);") == 1
         four_deep = original.replace(
             "                unsigned pass = 0U;",
-            "                unsigned guard = 0U;\n"
-            "                while (guard < 1U) {\n"
-            "                unsigned pass = 0U;",
+            source_fragment(
+                "                unsigned guard = 0U;\n",
+                "                while (guard < 1U) {\n",
+                "                unsigned pass = 0U;",
+            ),
         ).replace(
             "                } while (pass < 2U);",
-            "                } while (pass < 2U);\n"
-            "                ++guard;\n"
-            "                }",
+            source_fragment(
+                "                } while (pass < 2U);\n",
+                "                ++guard;\n",
+                "                }",
+            ),
         )
         source_mutations = {
             "four-active-loops": four_deep,
@@ -19529,7 +20561,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, source in source_mutations.items():
                 with self.subTest(source=label):
                     path = Path(scratch) / f"{label}.c"
-                    path.write_text(source)
+                    _ = path.write_text(source)
                     guest = path.with_suffix(".malbolge")
                     refused = subprocess.run(
                         [
@@ -19555,10 +20587,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A complete C while directly owns its for with updated outer state."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_for_while_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_unbraced_for_while_fibonacci.c"
         # Independent unsigned C oracle: two inner trips per outer condition.
         a, b, remaining = 1, 1, 12
         expected = bytearray()
@@ -19610,8 +20639,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_for_while_fibonacci.c"
+            C_ACCEPTED / "local_unbraced_for_while_fibonacci.c"
         ).read_text()
         mutations = {
             "unbounded-outer": original.replace(
@@ -19634,7 +20662,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, original)
                     source = Path(scratch) / f"unsupported-{label}.c"
-                    source.write_text(contents)
+                    _ = source.write_text(contents)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -19674,10 +20702,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Direct for ancestry and both loop spans remain source authentic."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_for_while_fibonacci.c"
-        )
+        original = C_ACCEPTED / "local_unbraced_for_while_fibonacci.c"
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             normalized = subprocess.run(
                 [
@@ -19755,7 +20780,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     elif label == "body-parent":
                         selected = altered[cast("int", body["id"]) - 1]
                         selected["parent"] = outer["id"]
-                    elif label in ("guard-operation", "guard-type"):
+                    elif label in {"guard-operation", "guard-type"}:
                         selected = altered[cast("int", guard["id"]) - 1]
                         if label == "guard-operation":
                             selected["operation"] = ">"
@@ -19787,10 +20812,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A whole outer while directly contains a mandatory-first do."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_do_while_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_unbraced_do_while_fibonacci.c"
         # Independent C-state oracle, not compiler-derived output bytes.
         a, b, remaining, phase = 1, 1, 12, 0
         expected = bytearray()
@@ -19845,8 +20867,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_do_while_fibonacci.c"
+            C_ACCEPTED / "local_unbraced_do_while_fibonacci.c"
         ).read_text()
         mutations = {
             "outer-always-true": original.replace(
@@ -19869,7 +20890,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, original)
                     source = Path(scratch) / f"unsupported-{label}.c"
-                    source.write_text(contents)
+                    _ = source.write_text(contents)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -19911,10 +20932,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Both direct ancestry and both statement endpoints must match."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_do_while_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_unbraced_do_while_fibonacci.c"
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             normalized = subprocess.run(
                 [
@@ -20016,10 +21034,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Each bounded for trip directly executes a two-effect do body."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_do_for_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_unbraced_do_for_fibonacci.c"
         a, b, phase = 1, 1, 0
         expected = bytearray()
         for _ in range(6):
@@ -20071,10 +21086,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Protect for induction and the direct do ancestry and endpoints."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_do_for_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_unbraced_do_for_fibonacci.c"
         original = source.read_text()
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, contents in {
@@ -20091,7 +21103,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             }.items():
                 with self.subTest(source=label):
                     path = Path(scratch) / f"invalid-{label}.c"
-                    path.write_text(contents)
+                    _ = path.write_text(contents)
                     frontend = subprocess.run(
                         [
                             str(FRONTEND),
@@ -20184,10 +21196,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A direct while rechecks changing for induction after every trip."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_while_for_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_unbraced_while_for_fibonacci.c"
         a, b, phase = 1, 1, 0
         expected = bytearray()
         for limit in range(2, 13, 2):
@@ -20208,20 +21217,26 @@ class CompoundCPipelineTests(unittest.TestCase):
             "natural": original,
             "inner-break": original.replace(
                 advance,
-                advance + "            if (phase == i) {\n"
-                "                break;\n            }\n",
+                advance
+                + source_fragment(
+                    "            if (phase == i) {\n",
+                    "                break;\n            }\n",
+                ),
             ),
             "inner-continue": original.replace(
                 advance,
-                advance + "            if (phase < i) {\n"
-                "                continue;\n            }\n",
+                advance
+                + source_fragment(
+                    "            if (phase < i) {\n",
+                    "                continue;\n            }\n",
+                ),
             ),
         }
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for label, contents in variants.items():
                 with self.subTest(variant=label):
                     path = Path(scratch) / f"unbraced-for-while-{label}.c"
-                    path.write_text(contents)
+                    _ = path.write_text(contents)
                     guest = path.with_suffix(".malbolge")
                     compiled = subprocess.run(
                         [
@@ -20267,10 +21282,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """A direct while cannot mutate its outer counter or forge ancestry."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned C compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_unbraced_while_for_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_unbraced_while_for_fibonacci.c"
         original = source.read_text()
         changes = {
             "outer-counter-mutation": original.replace("++phase;", "++i;"),
@@ -20293,7 +21305,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, original)
                     path = Path(scratch) / f"invalid-{label}.c"
-                    path.write_text(contents)
+                    _ = path.write_text(contents)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -20438,8 +21450,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for kind in ("for", "while", "do"):
                 with self.subTest(loop=kind):
                     source = (
-                        ROOT / "tests/compiler/c-frontend/accepted/"
-                        f"local_unbraced_{kind}_switch_fibonacci.c"
+                        C_ACCEPTED / f"local_unbraced_{kind}_switch_fibonacci.c"
                     )
                     guest = Path(scratch) / f"{kind}-switch.malbolge"
                     compiled = subprocess.run(
@@ -20521,7 +21532,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, original)
                     path = Path(scratch) / f"invalid-{label}.c"
-                    path.write_text(contents)
+                    _ = path.write_text(contents)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -20588,7 +21599,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                     self.assertEqual(
                         normalized.returncode, 0, normalized.stderr
                     )
-                    original = json.loads(normalized.stdout)
+                    original = normalized_document(normalized.stdout)
                     nodes = original["nodes"]
                     outer = next(
                         n for n in nodes if n["kind"] == f"{kind}-statement"
@@ -20609,20 +21620,22 @@ class CompoundCPipelineTests(unittest.TestCase):
                         "switch-operation",
                     ):
                         with self.subTest(ast=label):
-                            forged = json.loads(normalized.stdout)
+                            forged = normalized_document(normalized.stdout)
                             cloned = forged["nodes"]
-                            switch_node = cloned[switch["id"] - 1]
-                            outer_node = cloned[outer["id"] - 1]
+                            switch_node = cloned[node_index(switch)]
+                            outer_node = cloned[node_index(outer)]
                             if label == "switch-parent":
                                 switch_node["parent"] = 2
                             elif label.startswith("switch-end-"):
                                 property_name = label.removeprefix(
                                     "switch-end-"
                                 )
-                                switch_node["span"]["end"][property_name] -= 1
+                                node_span(switch_node)["end"][
+                                    property_name
+                                ] -= 1
                             elif label.startswith("outer-end-"):
                                 property_name = label.removeprefix("outer-end-")
-                                outer_node["span"]["end"][property_name] -= 1
+                                node_span(outer_node)["end"][property_name] -= 1
                             elif label == "scope-parent":
                                 scope = next(
                                     n
@@ -20677,10 +21690,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Two switch levels select changing C locals before real guest I/O."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_nested_switch_fibonacci.c"
         a = b = 1
         oracle = bytearray()
         observed_cases: set[int] = set()
@@ -20733,10 +21743,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Source mutations cannot invent switch effects or publish a guest."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_switch_fibonacci.c"
-        ).read_text()
+        source = (C_ACCEPTED / "local_nested_switch_fibonacci.c").read_text()
         cases = {
             "protected-induction": source.replace(
                 "                mask = 0U;", "                i = i + 1U;", 1
@@ -20765,14 +21772,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             ),
             "third-switch-depth": source.replace(
                 "                mask = 0U;",
-                "                switch (next & 4U) {\n"
-                "                case 0U:\n"
-                "                    mask = 0U;\n"
-                "                    break;\n"
-                "                default:\n"
-                "                    mask = 0U;\n"
-                "                    break;\n"
-                "                }",
+                source_fragment(
+                    "                switch (next & 4U) {\n",
+                    "                case 0U:\n",
+                    "                    mask = 0U;\n",
+                    "                    break;\n",
+                    "                default:\n",
+                    "                    mask = 0U;\n",
+                    "                    break;\n",
+                    "                }",
+                ),
                 1,
             ),
         }
@@ -20781,7 +21790,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, source)
                     path = Path(scratch) / f"{label}.c"
-                    path.write_text(contents)
+                    _ = path.write_text(contents)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -20823,10 +21832,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Every nested switch node retains its pinned Clang ancestry/span."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_nested_switch_fibonacci.c"
         normalized = subprocess.run(
             [
                 str(FRONTEND),
@@ -20843,14 +21849,14 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
-        original = json.loads(normalized.stdout)
+        original = normalized_document(normalized.stdout)
         nodes = original["nodes"]
         switches = [n for n in nodes if n["kind"] == "switch-statement"]
         self.assertEqual(len(switches), 3)
         outer = switches[0]
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
             for nested in switches[1:]:
-                nested_id = nested["id"]
+                nested_id = node_id(nested)
                 scope = next(
                     n
                     for n in nodes
@@ -20889,31 +21895,37 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "outer-end-column",
                 ):
                     with self.subTest(nested=nested_id, ast=label):
-                        forged = json.loads(normalized.stdout)
+                        forged = normalized_document(normalized.stdout)
                         clone = forged["nodes"]
                         node = clone[nested_id - 1]
                         if label == "parent":
                             node["parent"] = outer["id"]
                         elif label == "end-byte":
-                            node["span"]["end"]["byte"] -= 1
+                            node_span(node)["end"]["byte"] -= 1
                         elif label == "end-column":
-                            node["span"]["end"]["column"] -= 1
+                            node_span(node)["end"]["column"] -= 1
                         elif label == "begin-column":
-                            node["span"]["begin"]["column"] += 1
+                            node_span(node)["begin"]["column"] += 1
                         elif label == "scope-parent":
-                            clone[scope["id"] - 1]["parent"] = outer["id"]
+                            clone[node_index(scope)]["parent"] = outer["id"]
                         elif label == "case-parent":
-                            clone[case["id"] - 1]["parent"] = outer["id"]
+                            clone[node_index(case)]["parent"] = outer["id"]
                         elif label == "break-parent":
-                            clone[inner_break["id"] - 1]["parent"] = outer["id"]
+                            clone[node_index(inner_break)]["parent"] = outer[
+                                "id"
+                            ]
                         elif label == "default-parent":
-                            clone[default["id"] - 1]["parent"] = outer["id"]
+                            clone[node_index(default)]["parent"] = outer["id"]
                         elif label == "selector-operation":
                             node["operation"] = "!"
                         elif label == "outer-end-byte":
-                            clone[outer["id"] - 1]["span"]["end"]["byte"] -= 1
+                            node_span(clone[node_index(outer)])["end"][
+                                "byte"
+                            ] -= 1
                         else:
-                            clone[outer["id"] - 1]["span"]["end"]["column"] -= 1
+                            node_span(clone[node_index(outer)])["end"][
+                                "column"
+                            ] -= 1
                         guest = Path(scratch) / f"{nested_id}-{label}.malbolge"
                         refused = subprocess.run(
                             [
@@ -20937,10 +21949,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Nested cases select C state and exactly one real guest output."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_switch_output_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_nested_switch_output_fibonacci.c"
         a = b = 1
         oracle = bytearray()
         seen: set[int] = set()
@@ -20995,8 +22004,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_switch_output_fibonacci.c"
+            C_ACCEPTED / "local_nested_switch_output_fibonacci.c"
         ).read_text()
         selected = "                mask = 0U;"
         unselected = "                mask = 58U;"
@@ -21022,14 +22030,16 @@ class CompoundCPipelineTests(unittest.TestCase):
             ),
             "third-nested-switch": source.replace(
                 selected,
-                "                switch (next & 4U) {\n"
-                "                case 0U:\n"
-                "                    mask = 0U;\n"
-                "                    break;\n"
-                "                default:\n"
-                "                    mask = 0U;\n"
-                "                    break;\n"
-                "                }",
+                source_fragment(
+                    "                switch (next & 4U) {\n",
+                    "                case 0U:\n",
+                    "                    mask = 0U;\n",
+                    "                    break;\n",
+                    "                default:\n",
+                    "                    mask = 0U;\n",
+                    "                    break;\n",
+                    "                }",
+                ),
                 1,
             ),
         }
@@ -21038,7 +22048,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, source)
                     path = Path(scratch) / f"{label}.c"
-                    path.write_text(contents)
+                    _ = path.write_text(contents)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -21080,10 +22090,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Selected and unselected nested I/O retain authentic Clang nodes."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_nested_switch_output_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_nested_switch_output_fibonacci.c"
         normalized = subprocess.run(
             [
                 str(FRONTEND),
@@ -21100,7 +22107,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
-        original = json.loads(normalized.stdout)
+        original = normalized_document(normalized.stdout)
         nodes = original["nodes"]
         calls = [n for n in nodes if n["kind"] == "call-expression"]
         switches = [n for n in nodes if n["kind"] == "switch-statement"]
@@ -21117,19 +22124,19 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "operation",
                 ):
                     with self.subTest(call=call["id"], ast=label):
-                        forged = json.loads(normalized.stdout)
+                        forged = normalized_document(normalized.stdout)
                         clone = forged["nodes"]
-                        item = clone[call["id"] - 1]
+                        item = clone[node_index(call)]
                         if label == "wrong-parent":
                             item["parent"] = switches[0]["id"]
                         elif label == "begin-byte":
-                            item["span"]["begin"]["byte"] += 1
+                            node_span(item)["begin"]["byte"] += 1
                         elif label == "begin-column":
-                            item["span"]["begin"]["column"] += 1
+                            node_span(item)["begin"]["column"] += 1
                         elif label == "end-byte":
-                            item["span"]["end"]["byte"] -= 1
+                            node_span(item)["end"]["byte"] -= 1
                         elif label == "end-column":
-                            item["span"]["end"]["column"] -= 1
+                            node_span(item)["end"]["column"] -= 1
                         else:
                             item["operation"] = "!"
                         guest = Path(scratch) / f"{call["id"]}-{label}.malbolge"
@@ -21155,10 +22162,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Inner case conditions select source C state before real guest I/O."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_nested_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_conditional_nested_switch_fibonacci.c"
         a = b = 1
         oracle = bytearray()
         selectors: set[int] = set()
@@ -21217,10 +22221,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Each selected nested conditional emits its own guest byte."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_inner_output_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_conditional_inner_output_fibonacci.c"
         a = b = 1
         oracle = bytearray()
         selectors: set[int] = set()
@@ -21280,8 +22281,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_nested_switch_fibonacci.c"
+            C_ACCEPTED / "local_conditional_nested_switch_fibonacci.c"
         ).read_text()
         selected = "                    mask = 0U;"
         skipped = "                    mask = 4U;"
@@ -21314,7 +22314,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, source)
                     path = Path(scratch) / f"{label}.c"
-                    path.write_text(contents)
+                    _ = path.write_text(contents)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -21356,10 +22356,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Conditional case spans and Clang parentage remain source-bound."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_nested_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_conditional_nested_switch_fibonacci.c"
         normalized = subprocess.run(
             [
                 str(FRONTEND),
@@ -21376,7 +22373,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
-        original = json.loads(normalized.stdout)
+        original = normalized_document(normalized.stdout)
         nodes = original["nodes"]
         conditions = [n for n in nodes if n["kind"] == "if-statement"]
         self.assertEqual(len(conditions), 4)
@@ -21391,16 +22388,16 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "operation",
                 ):
                     with self.subTest(condition=condition["id"], ast=label):
-                        forged = json.loads(normalized.stdout)
-                        node = forged["nodes"][condition["id"] - 1]
+                        forged = normalized_document(normalized.stdout)
+                        node = forged["nodes"][node_index(condition)]
                         if label == "parent":
                             node["parent"] = 2
                         elif label.startswith("begin-"):
                             property_name = label.removeprefix("begin-")
-                            node["span"]["begin"][property_name] += 1
+                            node_span(node)["begin"][property_name] += 1
                         elif label.startswith("end-"):
                             property_name = label.removeprefix("end-")
-                            node["span"]["end"][property_name] -= 1
+                            node_span(node)["end"][property_name] -= 1
                         else:
                             node["operation"] = "!"
                         guest = (
@@ -21429,10 +22426,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Both selected calls survive each nested switch's state replay."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_dual_nested_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_dual_nested_switch_fibonacci.c"
         a = b = 1
         expected = bytearray()
         paths: set[tuple[int, int]] = set()
@@ -21480,13 +22474,65 @@ class CompoundCPipelineTests(unittest.TestCase):
                 self.assertEqual(executed.stdout, expected)
                 self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
 
+    def test_two_outputs_in_nested_switch_dead_write_guest(self) -> None:
+        """A post-use local write cannot alter the second call or next trip."""
+        if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
+            self.skipTest("pinned compiler binaries are not built")
+        original = (
+            C_ACCEPTED / "local_dual_nested_switch_fibonacci.c"
+        ).read_text()
+        second_call = "                putchar((int)(y ^ (second & 1U)));"
+        body = original.replace(
+            second_call, "                x = 0U;\n" + second_call, 1
+        )
+        self.assertNotEqual(body, original)
+        a = b = 1
+        expected = bytearray()
+        writes = 0
+        for i in range(6):
+            first = (a + b) & 255
+            x = ((first ^ 26) if first & 1 else first) & 31
+            a, b = b, first
+            second = (a + b) & 255
+            y = ((second ^ 26) if second & 1 else second) & 31
+            a, b = b, second
+            expected.append(x)
+            if i % 2 == 0 and second % 2 == 0:
+                # x is cleared after use and overwritten at the next trip.
+                writes += 1
+            expected.append(y)
+        self.assertGreater(writes, 0)
+        frozen = bytes.fromhex("02191f08170f020d03101303")
+        self.assertEqual(expected, frozen)
+        native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
+            source = Path(scratch) / "dual-switch-dead-write.c"
+            _ = source.write_text(body)
+            native.assert_native_cast_oracle(source, frozen)
+            guest = source.with_suffix(".malbolge")
+            compiled = native.compile(
+                source, guest, "tests/dual-switch-dead-write-v1"
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(guest.is_file())
+            for supplied in (b"", bytes((0, 255, 128))):
+                executed = subprocess.run(
+                    [str(VM), str(guest), "--input-stdin", "--report-steps"],
+                    input=supplied,
+                    capture_output=True,
+                    check=False,
+                    timeout=30,
+                )
+                self.assertEqual(executed.returncode, 0, executed.stderr)
+                self.assertEqual(executed.stdout, frozen)
+                self.assertEqual(executed.stderr, b"malbolge-steps-v1:47\n")
+
     def test_two_outputs_in_nested_switch_refuse_unproved_source(self) -> None:
-        """Third effects, writes after output and hidden calls cannot pass."""
+        """Extra output effects and unproved control or input cannot pass."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_dual_nested_switch_fibonacci.c"
+            C_ACCEPTED / "local_dual_nested_switch_fibonacci.c"
         ).read_text()
         first = "                putchar((int)(x ^ (i & 1U)));"
         second = "                putchar((int)(y ^ (second & 1U)));"
@@ -21506,15 +22552,14 @@ class CompoundCPipelineTests(unittest.TestCase):
             "effectful-dispatch": source.replace(
                 "switch (second & 1U)", "switch (second++ & 1U)", 1
             ),
-            "write-after-output": source.replace(
-                second, "                x = 0U;\n" + second, 1
-            ),
             "third-switch-level": source.replace(
                 first,
-                "                switch (x & 1U) {\n"
-                "                case 0U: putchar((int)x); break;\n"
-                "                default: putchar((int)x); break;\n"
-                "                }",
+                source_fragment(
+                    "                switch (x & 1U) {\n",
+                    "                case 0U: putchar((int)x); break;\n",
+                    "                default: putchar((int)x); break;\n",
+                    "                }",
+                ),
                 1,
             ),
         }
@@ -21523,7 +22568,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(contents, source)
                     path = Path(scratch) / f"{label}.c"
-                    path.write_text(contents)
+                    _ = path.write_text(contents)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -21565,10 +22610,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Both first and second calls need exact parent and byte geometry."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_dual_nested_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_dual_nested_switch_fibonacci.c"
         normalized = subprocess.run(
             [
                 str(FRONTEND),
@@ -21585,7 +22627,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
-        original = json.loads(normalized.stdout)
+        original = normalized_document(normalized.stdout)
         calls = [n for n in original["nodes"] if n["kind"] == "call-expression"]
         self.assertEqual(len(calls), 8)
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as scratch:
@@ -21599,15 +22641,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "operation",
                 ):
                     with self.subTest(call=call["id"], ast=label):
-                        forged = json.loads(normalized.stdout)
-                        item = forged["nodes"][call["id"] - 1]
+                        forged = normalized_document(normalized.stdout)
+                        item = forged["nodes"][node_index(call)]
                         if label == "wrong-parent":
                             item["parent"] = 2
                         elif label == "operation":
                             item["operation"] = "++"
                         else:
                             end, field = label.split("-")
-                            item["span"][end][field] += (
+                            node_span(item)[end][field] += (
                                 1 if end == "begin" else -1
                             )
                         guest = Path(scratch) / f"{call["id"]}-{label}.malbolge"
@@ -21633,10 +22675,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Two outputs from one selected C if inside each nested switch."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_dual_nested_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_conditional_dual_nested_switch_fibonacci.c"
         a = b = 1
         expected = bytearray()
         selectors: set[tuple[int, int]] = set()
@@ -21693,10 +22732,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Unselected effects and forged C if spans cannot reach guest code."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_dual_nested_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_conditional_dual_nested_switch_fibonacci.c"
         contents = source.read_text()
         selected = "putchar((int)((x ^ (i & 1U)) ^ (second & 2U)));"
         self.assertEqual(contents.count(selected), 2)
@@ -21715,7 +22751,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             for label, changed in mutants.items():
                 with self.subTest(source=label):
                     path = Path(scratch) / f"{label}.c"
-                    path.write_text(changed)
+                    _ = path.write_text(changed)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -21768,7 +22804,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 timeout=30,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            nodes = json.loads(normalized.stdout)["nodes"]
+            nodes = normalized_document(normalized.stdout)["nodes"]
             conditions = [n for n in nodes if n["kind"] == "if-statement"]
             self.assertEqual(len(conditions), 4)
             for condition in conditions:
@@ -21781,15 +22817,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "operation",
                 ):
                     with self.subTest(condition=condition["id"], ast=label):
-                        forged = json.loads(normalized.stdout)
-                        item = forged["nodes"][condition["id"] - 1]
+                        forged = normalized_document(normalized.stdout)
+                        item = forged["nodes"][node_index(condition)]
                         if label == "parent":
                             item["parent"] = 2
                         elif label == "operation":
                             item["operation"] = "!"
                         else:
                             endpoint, field = label.split("-")
-                            item["span"][endpoint][field] += (
+                            node_span(item)[endpoint][field] += (
                                 1 if endpoint == "begin" else -1
                             )
                         guest = Path(scratch) / (
@@ -21817,10 +22853,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Every selected nested C arm emits, updates state, and emits."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_interleaved_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_interleaved_switch_fibonacci.c"
         a = b = 1
         expected = bytearray()
         selected: set[tuple[int, int]] = set()
@@ -21883,8 +22916,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_interleaved_switch_fibonacci.c"
+            C_ACCEPTED / "local_interleaved_switch_fibonacci.c"
         ).read_text()
         write = "                y ^= 1U;"
         self.assertEqual(source.count(write), 4)
@@ -21912,7 +22944,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertNotEqual(content, source)
                     path = Path(scratch) / f"{label}.c"
-                    path.write_text(content)
+                    _ = path.write_text(content)
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -21954,10 +22986,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Every post-output state update retains exact Clang ancestry."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_interleaved_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_interleaved_switch_fibonacci.c"
         normalized = subprocess.run(
             [
                 str(FRONTEND),
@@ -21974,7 +23003,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
-        original = json.loads(normalized.stdout)
+        original = normalized_document(normalized.stdout)
         updates = [
             node
             for node in original["nodes"]
@@ -21993,15 +23022,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "operator",
                 ):
                     with self.subTest(update=update["id"], ast=label):
-                        forged = json.loads(normalized.stdout)
-                        node = forged["nodes"][update["id"] - 1]
+                        forged = normalized_document(normalized.stdout)
+                        node = forged["nodes"][node_index(update)]
                         if label == "parent":
                             node["parent"] = 2
                         elif label == "operator":
                             node["operation"] = "&&="
                         else:
                             endpoint, field = label.split("-")
-                            node["span"][endpoint][field] += (
+                            node_span(node)[endpoint][field] += (
                                 1 if endpoint == "begin" else -1
                             )
                         guest = Path(scratch) / (
@@ -22029,10 +23058,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Source-checked switches in both conditional arms reach the guest."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_conditional_switch_fibonacci.c"
         a = b = 1
         oracle = bytearray()
         selectors: set[int] = set()
@@ -22087,8 +23113,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
         original = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_switch_fibonacci.c"
+            C_ACCEPTED / "local_conditional_switch_fibonacci.c"
         ).read_text()
         mutants = {
             "effectful-switch-guard": (
@@ -22111,7 +23136,7 @@ class CompoundCPipelineTests(unittest.TestCase):
                 with self.subTest(source=label):
                     self.assertGreaterEqual(original.count(target), 1)
                     source = Path(scratch) / f"conditional-switch-{label}.c"
-                    source.write_text(original.replace(target, replacement))
+                    _ = source.write_text(original.replace(target, replacement))
                     normalized = subprocess.run(
                         [
                             str(FRONTEND),
@@ -22157,10 +23182,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """Nested switch and conditional branch spans retain exact ancestry."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_switch_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_conditional_switch_fibonacci.c"
         normalized = subprocess.run(
             [
                 str(FRONTEND),
@@ -22177,7 +23199,7 @@ class CompoundCPipelineTests(unittest.TestCase):
             timeout=30,
         )
         self.assertEqual(normalized.returncode, 0, normalized.stderr)
-        original = json.loads(normalized.stdout)
+        original = normalized_document(normalized.stdout)
         nodes = original["nodes"]
         switches = [n for n in nodes if n["kind"] == "switch-statement"]
         conditional = next(n for n in nodes if n["kind"] == "if-statement")
@@ -22200,15 +23222,15 @@ class CompoundCPipelineTests(unittest.TestCase):
                     "operation",
                 ):
                     with self.subTest(node=ancestor["id"], ast=label):
-                        forged = json.loads(normalized.stdout)
-                        item = forged["nodes"][ancestor["id"] - 1]
+                        forged = normalized_document(normalized.stdout)
+                        item = forged["nodes"][node_index(ancestor)]
                         if label == "parent":
                             item["parent"] = 2
                         elif label == "operation":
                             item["operation"] = "!"
                         else:
                             endpoint, field = label.split("-")
-                            item["span"][endpoint][field] += (
+                            node_span(item)[endpoint][field] += (
                                 1 if endpoint == "begin" else -1
                             )
                         guest = Path(scratch) / (
@@ -22240,10 +23262,7 @@ class CompoundCPipelineTests(unittest.TestCase):
         """No byte from an unselected conditional switch arm may escape."""
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler binaries are not built")
-        source = (
-            ROOT / "tests/compiler/c-frontend/accepted/"
-            "local_conditional_switch_output_fibonacci.c"
-        )
+        source = C_ACCEPTED / "local_conditional_switch_output_fibonacci.c"
         a = b = 1
         oracle = bytearray()
         for _ in range(12):
