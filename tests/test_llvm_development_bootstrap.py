@@ -1034,7 +1034,7 @@ def test_rpm_overlay_uses_pinned_native_header_reads(
     def forbid_pathname_read(
         path: Path, *args: object, **kwargs: object
     ) -> BinaryIO:
-        if path in (incoming, destination):
+        if path in {incoming, destination}:
             pytest.fail("header overlay used a replaceable pathname stream")
         return cast("Callable[..., BinaryIO]", native_open)(
             path, *args, **kwargs
@@ -1169,7 +1169,9 @@ def test_header_tree_receipt_uses_physical_descriptor_not_foreign_stream(
     _ = header.write_bytes(HEADER_BYTES)
     native_open = Path.open
 
-    def foreign_open(path: Path, *args: object, **kwargs: object):
+    def foreign_open(
+        path: Path, *args: object, **kwargs: object
+    ) -> BinaryIO | io.BytesIO:
         if path == header:
             return io.BytesIO(FOREIGN_CONTENT_BYTES)
         return native_open(path, *args, **kwargs)
@@ -2822,6 +2824,7 @@ def test_development_host_directory_creation_faults_are_typed(
     def faulty_mkdir(
         path: Path,
         mode: int = 0o777,
+        *,
         parents: bool = False,
         exist_ok: bool = False,
     ) -> None:
@@ -2882,6 +2885,7 @@ def test_development_child_stage_creation_fault_cleans_owned_root(
     def fault_mkdir(
         path: Path,
         mode: int = 0o777,
+        *,
         parents: bool = False,
         exist_ok: bool = False,
     ) -> None:
