@@ -36,6 +36,7 @@ from __future__ import annotations
 
 from compression import zstd
 from contextlib import contextmanager
+from contextlib import suppress
 import ctypes
 import errno
 import hashlib
@@ -1289,7 +1290,7 @@ def test_cuda_failed_extract_cleanup_requires_native_removal_receipt(
         (f"{ARCHIVE_ROOT}/lib64/not-present", "hard link"),
         (f"{ARCHIVE_ROOT}/../../escape", "archive member escapes"),
         ("another-root/lib64/file.so", "hard link outside"),
-        ("/tmp/outside.so", "archive member escapes"),
+        ("/outside.so", "archive member escapes"),
         ("D:/outside.so", "archive member escapes"),
         (f"{ARCHIVE_ROOT}\\..\\escape", "must use forward slashes"),
     ],
@@ -2384,6 +2385,7 @@ def test_cuda_provision_types_directory_creation_host_fault(
     def fail_mkdir(
         path: Path,
         mode: int = 0o777,
+        *,
         parents: bool = False,
         exist_ok: bool = False,
     ) -> None:
@@ -2525,10 +2527,8 @@ def test_cuda_source_fdopen_fault_closes_owned_descriptor(
             _ = os.fstat(descriptors[0])
     finally:
         for descriptor in descriptors:
-            try:
+            with suppress(OSError):
                 os.close(descriptor)
-            except OSError:
-                pass
 
 
 def test_provision_completion_marker_rejects_linked_source(
@@ -2831,6 +2831,7 @@ def test_cuda_archive_host_fault_does_not_render_foreign_error(
     def fault_mkdir(
         path: Path,
         mode: int = 0o777,
+        *,
         parents: bool = False,
         exist_ok: bool = False,
     ) -> None:
@@ -3184,6 +3185,37 @@ def test_cuda_cleanup_revocation_preserves_substituted_foreign_marker(
     assert foreign.read_bytes() == sentinel
 
 
+def test_cuda_marker_revocation_rejects_non_native_status(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Only a missing-file exception may establish that a marker is absent."""
+    toolkit = tmp_path / "toolkit"
+    toolkit.mkdir()
+    marker = toolkit / cuda_validation.CUDA_PROVISION_MARKER
+    _ = marker.write_bytes(b"original marker")
+    toolkit_status = toolkit.stat()
+    marker_status = marker.stat()
+
+    def non_native_status(path: Path, descriptor: int | None) -> None:
+        assert path == marker
+        _ = descriptor
+
+    with monkeypatch.context() as isolated:
+        isolated.setattr(
+            cuda_validation, "_published_marker_status", non_native_status
+        )
+        with pytest.raises(
+            cuda_validation.CudaProvisionError,
+            match="marker changed before revocation",
+        ):
+            cuda_validation._invalidate_published_cuda_marker(  # pyright: ignore[reportPrivateUsage]
+                toolkit,
+                (toolkit_status.st_dev, toolkit_status.st_ino),
+                (marker_status.st_dev, marker_status.st_ino),
+            )
+    assert marker.read_bytes() == b"original marker"
+
+
 @pytest.mark.skipif(os.name != "posix", reason="requires marker dirfd")
 def test_cuda_cleanup_revocation_rejects_false_unlink_success(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -3331,7 +3363,7 @@ def test_cuda_publication_does_not_trust_omitted_path_iterator_member(
 
 
 @pytest.mark.parametrize("mutation", ("overwrite", "remove", "extra"))
-def test_cuda_publication_rejects_staged_mutation_during_destination_preparation(
+def test_cuda_publication_rejects_mutation_during_destination_preparation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mutation: str
 ) -> None:
     """Creating the final destination parent cannot invalidate staged bytes."""
@@ -3931,10 +3963,8 @@ def test_cuda_authority_rejects_native_stream_on_different_descriptor(
         assert all(stream.closed for stream in redirected)
     finally:
         for descriptor in opened_descriptors:
-            try:
+            with suppress(OSError):
                 os.close(descriptor)
-            except OSError:
-                pass
         for stream in redirected:
             stream.close()
 
@@ -3982,10 +4012,8 @@ def test_cuda_authority_rejects_non_file_stream_without_descriptor_leak(
         assert all(stream.closed for stream in extra_streams)
     finally:
         for descriptor in opened_descriptors:
-            try:
+            with suppress(OSError):
                 os.close(descriptor)
-            except OSError:
-                pass
         for stream in extra_streams:
             stream.close()
 
@@ -4491,6 +4519,7 @@ def test_cuda_staging_mkdir_does_not_follow_late_parent_swap(
     def path_mkdir(
         path: Path,
         mode: int = 0o777,
+        *,
         parents: bool = False,
         exist_ok: bool = False,
     ) -> None:
@@ -6458,7 +6487,9 @@ def test_cuda_posix_overlay_rechecks_earlier_new_member_after_later_copy(
             if previous.exists():
                 _ = previous.write_bytes(b"unverified !!!")
                 swapped = True
-        return original_write(path, payload, label, parent_descriptor)
+        return original_write(
+            path, payload, label, parent_descriptor=parent_descriptor
+        )
 
     with monkeypatch.context() as isolated:
         isolated.setattr(Path, "iterdir", ordered_source)
@@ -6507,7 +6538,9 @@ def test_cuda_posix_overlay_rejects_prior_member_and_unlisted_changes(
                 _ = (destination / "bin" / "unlisted.bin").write_bytes(
                     b"unverified"
                 )
-        return original_write(path, payload, label, parent_descriptor)
+        return original_write(
+            path, payload, label, parent_descriptor=parent_descriptor
+        )
 
     with monkeypatch.context() as isolated:
         isolated.setattr(
@@ -6532,9 +6565,10 @@ def test_cuda_two_verified_packages_publish_both_member_trees(
         f"{second_name}/{LINUX_PLATFORM}/"
         f"{second_name}-{LINUX_PLATFORM}-1.2.3-archive.tar.xz"
     )
-    second_bytes = _tar_xz({
-        f"{second_name}-{LINUX_PLATFORM}-1.2.3-archive/bin/cudart.dll": b"new runtime"
-    })
+    second_member = (
+        f"{second_name}-{LINUX_PLATFORM}-1.2.3-archive/bin/cudart.dll"
+    )
+    second_bytes = _tar_xz({second_member: b"new runtime"})
     manifest = _manifest(tmp_path, first_bytes)
     document = cast("dict[str, object]", json.loads(manifest.read_text()))
     packages = cast("list[dict[str, object]]", document["packages"])
@@ -6582,9 +6616,10 @@ def test_cuda_second_package_download_cannot_modify_verified_first_package(
         f"{second_name}/{LINUX_PLATFORM}/"
         f"{second_name}-{LINUX_PLATFORM}-1.2.3-archive.tar.xz"
     )
-    second_bytes = _tar_xz({
-        f"{second_name}-{LINUX_PLATFORM}-1.2.3-archive/bin/cudart.dll": b"runtime"
-    })
+    second_member = (
+        f"{second_name}-{LINUX_PLATFORM}-1.2.3-archive/bin/cudart.dll"
+    )
+    second_bytes = _tar_xz({second_member: b"runtime"})
     manifest = _manifest(tmp_path, first_bytes)
     document = cast("dict[str, object]", json.loads(manifest.read_text()))
     packages = cast("list[dict[str, object]]", document["packages"])
@@ -6638,9 +6673,10 @@ def test_cuda_second_package_cannot_publish_modified_first_package(
         f"{second_name}/{LINUX_PLATFORM}/"
         f"{second_name}-{LINUX_PLATFORM}-1.2.3-archive.tar.xz"
     )
-    second_bytes = _tar_xz({
-        f"{second_name}-{LINUX_PLATFORM}-1.2.3-archive/bin/cudart.dll": b"new runtime"
-    })
+    second_member = (
+        f"{second_name}-{LINUX_PLATFORM}-1.2.3-archive/bin/cudart.dll"
+    )
+    second_bytes = _tar_xz({second_member: b"new runtime"})
     manifest = _manifest(tmp_path, first_bytes)
     document = cast("dict[str, object]", json.loads(manifest.read_text()))
     packages = cast("list[dict[str, object]]", document["packages"])
@@ -6667,7 +6703,9 @@ def test_cuda_second_package_cannot_publish_modified_first_package(
             corrupted = True
             prior = path.parent.parent / "lib64" / "libnvrtc.so.13"
             _ = prior.write_bytes(b"unverified replacement")
-        return original_write(path, payload, label, parent_descriptor)
+        return original_write(
+            path, payload, label, parent_descriptor=parent_descriptor
+        )
 
     def download(url: str) -> bytes:
         if url == cuda_validation.NVIDIA_CUDA_REDIST_BASE + PACKAGE_PATH:
@@ -7483,14 +7521,14 @@ def test_cuda_archive_member_context_cannot_suppress_rejection(
             return True
 
         def read(self, size: int) -> bytes:
-            if forgery in ("short-read", "body-close-fault"):
+            if forgery in {"short-read", "body-close-fault"}:
                 return b""
             return self.stream.read(size)
 
         def close(self) -> object:
             stream_closed.append("close")
             self.stream.close()
-            if forgery in ("close-fault", "body-close-fault"):
+            if forgery in {"close-fault", "body-close-fault"}:
                 raise close_error
             return True if forgery == "close-receipt" else None
 
@@ -7569,7 +7607,7 @@ def test_cuda_download_response_context_cannot_suppress_failure(
 
         def read(self, limit: int) -> bytes:
             assert limit == 65
-            if forgery in ("read-fault", "body-close-fault"):
+            if forgery in {"read-fault", "body-close-fault"}:
                 raise read_error
             if forgery == "bad-body":
                 return cast("bytes", cast("object", bytearray(b"payload")))
@@ -7577,7 +7615,7 @@ def test_cuda_download_response_context_cannot_suppress_failure(
 
         def close(self) -> object:
             closes.append("close")
-            if forgery in ("close-fault", "body-close-fault"):
+            if forgery in {"close-fault", "body-close-fault"}:
                 raise close_error
             return False if forgery == "close-receipt" else None
 
