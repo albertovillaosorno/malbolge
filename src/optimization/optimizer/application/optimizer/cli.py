@@ -81,6 +81,7 @@ from optimizer.rotate_target import rotate_target_search_adapter
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Sequence
+    from typing import BinaryIO
 
     from accelerator.search_config import SearchConfiguration
     from accelerator.search_selection import SearchSelection
@@ -520,6 +521,16 @@ def _write_error(error: object) -> None:
         return
 
 
+def _confirm_search_record(record: str) -> None:
+    written = sys.stdout.write(record)
+    if type(written) is not int or written != len(record):
+        message = "search stdout wrote incomplete JSON evidence"
+        raise SearchCliError(message)
+    if sys.stdout.flush() is not None:
+        message = "search stdout returned invalid flush receipt"
+        raise SearchCliError(message)
+
+
 def _write_search_record(rendered: str) -> None:
     """Confirm full JSON-line output before declaring a search successful.
 
@@ -529,11 +540,7 @@ def _write_search_record(rendered: str) -> None:
     """
     record = f"{rendered}\n"
     try:
-        written = sys.stdout.write(record)
-        if type(written) is not int or written != len(record):
-            raise SearchCliError("search stdout wrote incomplete JSON evidence")
-        if sys.stdout.flush() is not None:
-            raise SearchCliError("search stdout returned invalid flush receipt")
+        _confirm_search_record(record)
     except SearchCliError:
         raise
     except Exception as error:  # all ordinary sink faults fail closed
@@ -566,6 +573,64 @@ def _cli_source_identity(status: os.stat_result, label: str) -> tuple[int, ...]:
     )
 
 
+def _open_cli_stream(descriptor: int) -> BinaryIO:
+    try:
+        stream = os.fdopen(descriptor, "rb")
+    except BaseException as failure:
+        # Ownership remains with the caller until fdopen succeeds.
+        try:
+            os.close(descriptor)
+        except Exception as cleanup_error:  # ruff: ignore[blind-except] - cleanup is secondary
+            detail = type(cleanup_error).__name__
+            BaseException.add_note(
+                failure, f"binary source descriptor close also failed: {detail}"
+            )
+        raise
+    return stream
+
+
+def _require_cli_stream_descriptor(
+    stream: BinaryIO, descriptor: int, label: str
+) -> None:
+    stream_descriptor = stream.fileno()
+    if type(stream_descriptor) is not int or stream_descriptor != descriptor:
+        message = f"{label} stream returned an invalid descriptor"
+        raise SearchCliError(message)
+
+
+def _read_cli_payload(stream: BinaryIO, size: int, label: str) -> bytes:
+    payload = stream.read(MAX_SEARCH_INPUT_BYTES + 1)
+    if type(payload) is not bytes:
+        message = f"{label} stream returned non-native bytes"
+        raise SearchCliError(message)
+    if len(payload) != size:
+        message = f"{label} changed during read or exceeds byte limit"
+        raise SearchCliError(message)
+    return payload
+
+
+def _consume_cli_stream(
+    stream: BinaryIO, descriptor: int, label: str, *, expected: tuple[int, ...]
+) -> bytes:
+    _require_cli_stream_descriptor(stream, descriptor, label)
+    if _cli_source_identity(os.fstat(descriptor), label) != expected:
+        message = f"{label} changed before read"
+        raise SearchCliError(message)
+    payload = _read_cli_payload(stream, expected[2], label)
+    if _cli_source_identity(os.fstat(descriptor), label) != expected:
+        message = f"{label} changed during read"
+        raise SearchCliError(message)
+    return payload
+
+
+def _require_cli_path_identity(
+    path: Path, label: str, expected: tuple[int, ...]
+) -> None:
+    if _cli_source_identity(path.stat(), label) != expected:
+        message = f"{label} changed during read"
+        raise SearchCliError(message)
+
+
 def _read_cli_descriptor(
     path: Path,
     label: str,
@@ -582,44 +647,13 @@ def _read_cli_descriptor(
         SearchCliError: The selected input changes while being read.
 
     """
-    try:
-        owned_stream = os.fdopen(descriptor, "rb")
-    except BaseException as failure:
-        # The raw descriptor is ours until fdopen transfers ownership. Even a
-        # failed transfer must not leak it; cleanup cannot mask the first fault.
-        try:
-            os.close(descriptor)
-        except Exception as cleanup_error:  # ruff: ignore[blind-except] - cleanup is secondary
-            BaseException.add_note(
-                failure,
-                f"binary source descriptor close also failed: {type(cleanup_error).__name__}",
-            )
-        raise
+    owned_stream = _open_cli_stream(descriptor)
     try:
         with owned_stream as stream:
-            stream_descriptor = stream.fileno()
-            if (
-                type(stream_descriptor) is not int
-                or stream_descriptor != descriptor
-            ):
-                message = f"{label} stream returned an invalid descriptor"
-                raise SearchCliError(message)
-            if _cli_source_identity(os.fstat(descriptor), label) != expected:
-                message = f"{label} changed before read"
-                raise SearchCliError(message)
-            payload = stream.read(MAX_SEARCH_INPUT_BYTES + 1)
-            if type(payload) is not bytes:
-                message = f"{label} stream returned non-native bytes"
-                raise SearchCliError(message)
-            if len(payload) != expected[2]:
-                message = f"{label} changed during read or exceeds byte limit"
-                raise SearchCliError(message)
-            if (
-                _cli_source_identity(os.fstat(descriptor), label) != expected
-                or _cli_source_identity(path.stat(), label) != expected
-            ):
-                message = f"{label} changed during read"
-                raise SearchCliError(message)
+            payload = _consume_cli_stream(
+                stream, descriptor, label, expected=expected
+            )
+            _require_cli_path_identity(path, label, expected)
             return payload
     except SearchCliError:
         raise
