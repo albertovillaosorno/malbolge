@@ -176,7 +176,10 @@ class CompoundInductionForCPipelineTests(unittest.TestCase):
                         self.assertEqual(vm.stdout, expected)
                         self.assertEqual(
                             vm.stderr,
-                            f"malbolge-steps-v1:{consumed + len(expected) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{consumed + len(expected) + 1}\n"
+                            ).encode(),
                         )
 
     def test_runtime_conditions_and_unbounded_source_refuse(self) -> None:

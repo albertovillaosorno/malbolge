@@ -216,7 +216,10 @@ class DescendingStaticForCPipelineTests(unittest.TestCase):
                         self.assertEqual(guest.stdout, expected)
                         self.assertEqual(
                             guest.stderr,
-                            f"malbolge-steps-v1:{reads + len(expected) + 1}\n".encode(),
+                            (
+                                "malbolge-steps-v1:"
+                                f"{reads + len(expected) + 1}\n"
+                            ).encode(),
                         )
 
     def test_mixed_nested_loop_directions(self) -> None:
