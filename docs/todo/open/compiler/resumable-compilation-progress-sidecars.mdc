@@ -836,6 +836,14 @@ host failure without publishing an incomplete final `.malbolge` artifact.
   `OverflowError`, or `LookupError`; process exit signals remain outside the
   handled ordinary-exception boundary.
 
+  Native error detail admission now checks exact type identity before reading
+  arguments and obtains cleanup notes from native exception storage. Two
+  descriptor regressions fail on the previous implementation and pass the
+  revised reference; a foreign dictionary lookup control also passes.
+  The full reference suite passes 1,197 cases with one Windows-only skip,
+  with zero scoped Ruff and strict Basedpyright findings. This is not a
+  whole-repository validation or new product resume integration receipt.
+
   Operator status-path rendering now corroborates native filesystem-byte and
   URL percent-encoder receipts before accepting a display identity. Eight
   red-first substituted-provider regressions reject forged paths, injected

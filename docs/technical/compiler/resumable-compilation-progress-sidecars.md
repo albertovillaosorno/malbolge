@@ -372,7 +372,19 @@ stream implementation's raw exception or accept incomplete admission.
 When wrapping unexpected I/O errors, the typed reader retains the original
 exception as its cause and propagates attached secondary cleanup notes.
 Descriptor cleanup diagnostics remain inspectable without replacing the
-stable public failure category.
+stable public failure category. Native exception field admission uses exact
+type identity before accessing arguments. Cleanup notes are read from the
+base exception's native storage, not from overridable properties or dictionary
+methods. Two regression cases fail against the previous implementation:
+a foreign args descriptor replaces a typed read rejection, and a foreign
+notes descriptor loses an original cleanup note. Both now retain the typed
+failure and cause without dispatching the descriptor; an injected dictionary
+subclass also preserves the native note. This does not attest host internals.
+
+The full reference sidecar test suite passes 1,197 cases with one Windows-only
+junction case skipped on Linux. The two sidecar files pass the repository-pinned
+Ruff formatter, lint and strict Basedpyright. Whole-repository validation
+remains open; these receipts do not establish product integration or recovery.
 
 Mutable pointer and immutable generation reader wrappers now also contain
 unexpected ordinary `IndexError` and `OverflowError` from raw stream reads,
