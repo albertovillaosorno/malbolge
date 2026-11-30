@@ -40,16 +40,21 @@ from pathlib import Path
 from stat import S_ISREG
 from struct import calcsize
 import tomllib
-from tomllib import loads as _SOURCE_TOML_LOADS
+from tomllib import loads as _source_toml_loads
+from typing import TYPE_CHECKING
 from typing import cast
 
 from accelerator.search_selection import SearchSelection
 from accelerator.search_selection import SearchSelectionError
 
+if TYPE_CHECKING:
+    from typing import BinaryIO
+
 SEARCH_CONFIGURATION_SCHEMA = 1
 MAX_SEARCH_CONFIGURATION_BYTES = 1024 * 1024
 _MAX_NATIVE_DESCRIPTOR = (1 << (8 * calcsize("@i") - 1)) - 1
 _NATIVE_PATH_TYPE = type(Path())
+_NUL = "\0"
 
 
 class SearchConfigurationError(ValueError):
@@ -145,6 +150,65 @@ def _config_source_identity(status: os.stat_result) -> tuple[int, ...]:
     )
 
 
+def _open_config_stream(descriptor: int) -> BinaryIO:
+    try:
+        stream = os.fdopen(descriptor, "rb")
+    except BaseException as failure:
+        # Ownership remains with the caller until fdopen succeeds.
+        try:
+            os.close(descriptor)
+        except Exception as cleanup_error:  # ruff: ignore[blind-except] - cleanup is secondary
+            detail = type(cleanup_error).__name__
+            BaseException.add_note(
+                failure, f"configuration descriptor close also failed: {detail}"
+            )
+        if isinstance(failure, Exception):
+            detail = type(failure).__name__
+            message = f"search configuration stream transfer failed: {detail}"
+            raise SearchConfigurationError(message) from failure
+        raise
+    return stream
+
+
+def _require_config_stream_descriptor(
+    stream: BinaryIO, descriptor: int
+) -> None:
+    stream_descriptor = stream.fileno()
+    if type(stream_descriptor) is not int or stream_descriptor != descriptor:
+        message = "search configuration stream returned an invalid descriptor"
+        raise SearchConfigurationError(message)
+
+
+def _read_config_payload(stream: BinaryIO, size: int) -> bytes:
+    payload = stream.read(MAX_SEARCH_CONFIGURATION_BYTES + 1)
+    if type(payload) is not bytes:
+        message = "search configuration stream returned non-native bytes"
+        raise SearchConfigurationError(message)
+    if len(payload) != size:
+        message = (
+            "search configuration changed during read or exceeds byte limit"
+        )
+        raise SearchConfigurationError(message)
+    return payload
+
+
+def _consume_config_stream(
+    stream: BinaryIO, path: Path, descriptor: int, *, expected: tuple[int, ...]
+) -> bytes:
+    _require_config_stream_descriptor(stream, descriptor)
+    if _config_source_identity(os.fstat(descriptor)) != expected:
+        message = "search configuration changed before read"
+        raise SearchConfigurationError(message)
+    payload = _read_config_payload(stream, expected[2])
+    if (
+        _config_source_identity(os.fstat(descriptor)) != expected
+        or _config_source_identity(path.stat()) != expected
+    ):
+        message = "search configuration changed during read"
+        raise SearchConfigurationError(message)
+    return payload
+
+
 def _read_config_descriptor(
     path: Path,
     descriptor: int,
@@ -159,55 +223,12 @@ def _read_config_descriptor(
         SearchConfigurationError: Config source changes during reading.
 
     """
-    try:
-        owned_stream = os.fdopen(descriptor, "rb")
-    except BaseException as failure:
-        # Ownership remains with the caller until fdopen succeeds. Preserve
-        # the primary failure even if descriptor cleanup also fails.
-        try:
-            os.close(descriptor)
-        except Exception as cleanup_error:  # ruff: ignore[blind-except] - cleanup is secondary
-            BaseException.add_note(
-                failure,
-                f"configuration descriptor close also failed: {type(cleanup_error).__name__}",
-            )
-        if isinstance(failure, Exception):
-            message = f"search configuration stream transfer failed: {type(failure).__name__}"
-            raise SearchConfigurationError(message) from failure
-        raise
+    owned_stream = _open_config_stream(descriptor)
     try:
         with owned_stream as stream:
-            stream_descriptor = stream.fileno()
-            if (
-                type(stream_descriptor) is not int
-                or stream_descriptor != descriptor
-            ):
-                message = (
-                    "search configuration stream returned an invalid descriptor"
-                )
-                raise SearchConfigurationError(message)
-            if _config_source_identity(os.fstat(descriptor)) != expected:
-                message = "search configuration changed before read"
-                raise SearchConfigurationError(message)
-            payload = stream.read(MAX_SEARCH_CONFIGURATION_BYTES + 1)
-            if type(payload) is not bytes:
-                message = (
-                    "search configuration stream returned non-native bytes"
-                )
-                raise SearchConfigurationError(message)
-            if len(payload) != expected[2]:
-                message = (
-                    "search configuration changed during read or "
-                    "exceeds byte limit"
-                )
-                raise SearchConfigurationError(message)
-            if (
-                _config_source_identity(os.fstat(descriptor)) != expected
-                or _config_source_identity(path.stat()) != expected
-            ):
-                message = "search configuration changed during read"
-                raise SearchConfigurationError(message)
-            return payload
+            return _consume_config_stream(
+                stream, path, descriptor, expected=expected
+            )
     except SearchConfigurationError:
         raise
     except OSError as error:
@@ -305,7 +326,7 @@ def _validated_configuration_path(path: Path) -> Path:
     if type(path) is not _NATIVE_PATH_TYPE:
         message = "search configuration requires a native path"
         raise SearchConfigurationError(message)
-    if "\0" in str(path):
+    if _NUL in str(path):
         message = "search configuration path contains NUL"
         raise SearchConfigurationError(message)
     try:
@@ -357,7 +378,7 @@ def parse_search_configuration(
         # Bind the original standard-library parser at module import. A
         # replacement provider is useful for fault injection but is not
         # authority for the selected algorithm or backend in source text.
-        source_document = cast("object", _SOURCE_TOML_LOADS(text))
+        source_document = cast("object", _source_toml_loads(text))
     except RecursionError as error:
         message = (
             "invalid search configuration TOML: parser recursion limit exceeded"
