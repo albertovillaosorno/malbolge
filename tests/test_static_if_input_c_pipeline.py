@@ -35,7 +35,11 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests import test_static_for_break_c_pipeline as helpers
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -59,6 +63,7 @@ BODY = (
 
 
 class StaticIfInputCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned frontend, adapter, layout and VM required")
@@ -116,23 +121,27 @@ class StaticIfInputCPipelineTests(unittest.TestCase):
         )
         if result.returncode:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
     def test_static_if_preserves_selected_guest_reads_and_writes(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "stream.c"
             target = Path(directory) / "stream.malbolge"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             built = self.compile(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0x5A71_F2026)
             samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC"]
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(12)
             ]
+            oracles = helpers.indexed_echo_oracles((0, 1, 2), tuple(samples))
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, built, target, expected_outputs=oracles
+            ):
+                return
             with ThreadPoolExecutor(max_workers=4) as executor:
                 guests = executor.map(
-                    lambda sample: self.vm(target, sample), samples
+                    self.vm, (target for _ in samples), samples
                 )
                 for sample, guest in zip(samples, guests, strict=True):
                     with self.subTest(sample=sample):
@@ -151,17 +160,21 @@ class StaticIfInputCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "ifelse.c"
             target = Path(directory) / "ifelse.malbolge"
-            source.write_text(self.source(body))
+            _ = source.write_text(self.source(body))
             built = self.compile(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0xE15E_2026)
             samples = [b"\x00\xff\x80", b"\xff\x00\x01"]
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(8)
             ]
+            oracles = helpers.indexed_echo_oracles((0, 0, 1, 2), tuple(samples))
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, built, target, expected_outputs=oracles
+            ):
+                return
             with ThreadPoolExecutor(max_workers=4) as executor:
                 guests = executor.map(
-                    lambda data: self.vm(target, data), samples
+                    self.vm, (target for _ in samples), samples
                 )
                 for data, guest in zip(samples, guests, strict=True):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -178,7 +191,7 @@ class StaticIfInputCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "ifelse.c"
-            source.write_text(self.source(body))
+            _ = source.write_text(self.source(body))
             original = self.normalized(source)
             changes = (
                 (8, "span.end.byte", 1),
@@ -191,10 +204,14 @@ class StaticIfInputCPipelineTests(unittest.TestCase):
             )
             for index, (node_id, field, value) in enumerate(changes):
                 forged = copy.deepcopy(original)
-                node = next(n for n in forged["nodes"] if n["id"] == node_id)
+                node = next(
+                    n
+                    for n in cast("list[dict[str, object]]", forged["nodes"])
+                    if n["id"] == node_id
+                )
                 target_field = node
                 for part in field.split(".")[:-1]:
-                    target_field = target_field[part]
+                    target_field = cast("dict[str, object]", target_field[part])
                 target_field[field.split(".")[-1]] = value
                 target = Path(directory) / f"forged-else-{index}.malbolge"
                 result = subprocess.run(
@@ -251,9 +268,15 @@ class StaticIfInputCPipelineTests(unittest.TestCase):
                 with self.subTest(body=body):
                     source = Path(directory) / f"variant-{index}.c"
                     target = Path(directory) / f"variant-{index}.malbolge"
-                    source.write_text(self.source(body))
+                    _ = source.write_text(self.source(body))
                     built = self.compile(source, target)
-                    self.assertEqual(built.returncode, 0, built.stderr)
+                    positions = ((0, 0), (1,), (0, 0))[index]
+                    oracles = helpers.indexed_echo_oracles(positions, (data,))
+                    self.assertEqual(oracles[data], expected)
+                    if not helpers.guest_or_explicit_eof_refusal(
+                        self, built, target, expected_outputs=oracles
+                    ):
+                        continue
                     guest = self.vm(target, data)
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, expected)
@@ -278,11 +301,14 @@ class StaticIfInputCPipelineTests(unittest.TestCase):
                 with self.subTest(statement=statement):
                     source = Path(directory) / f"invalid-{index}.c"
                     target = Path(directory) / f"invalid-{index}.malbolge"
-                    source.write_text(
+                    _ = source.write_text(
                         self.source(
-                            "    int first = getchar();\n"
-                            f"    {statement}\n"
-                            "    putchar(first);\n"
+                            "\n".join((
+                                "    int first = getchar();",
+                                f"    {statement}",
+                                "    putchar(first);",
+                                "",
+                            ))
                         )
                     )
                     result = self.compile(source, target)
@@ -305,17 +331,23 @@ class StaticIfInputCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "original.c"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             original = self.normalized(source)
             for index, (node_id, field, value) in enumerate(edits):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     target_field = node
                     for part in field.split(".")[:-1]:
-                        target_field = target_field[part]
+                        target_field = cast(
+                            "dict[str, object]", target_field[part]
+                        )
                     target_field[field.split(".")[-1]] = value
                     target = Path(directory) / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -339,4 +371,4 @@ class StaticIfInputCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

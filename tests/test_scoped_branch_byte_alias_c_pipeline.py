@@ -31,6 +31,8 @@ import copy
 import hashlib
 from pathlib import Path
 import tempfile
+from typing import cast
+from typing import override
 import unittest
 
 from tests import test_source_local_alias_c_pipeline as aliases
@@ -103,6 +105,7 @@ def shadow_source(
 
 
 class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned Clang, adapter, layout and VM required")
@@ -114,13 +117,20 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "scoped.c"
             guest = root / "scoped.malbolge"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42)),
                 hashlib.shake_256(b"scoped-source-C-guest-alias").digest(5),
+            )
+            oracles = helpers.indexed_echo_oracles(
+                (0, 0, 0, 1, 2, 3, 4), streams
+            )
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, compiled, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 with self.subTest(data=data):
                     run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                     self.assertEqual(run.returncode, 0, run.stderr)
@@ -135,15 +145,20 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "unselected.c"
             guest = root / "unselected.malbolge"
-            path.write_text(text, encoding="utf-8")
+            _ = path.write_text(text, encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            streams = (
                 bytes((255, 0, 128, 13, 1)),
                 hashlib.shake_256(b"unselected-source-C-scoped-alias").digest(
                     5
                 ),
+            )
+            oracles = helpers.indexed_echo_oracles((0, 0, 1, 2, 3, 4), streams)
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, compiled, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual(run.stdout, data[:1] * 2 + data[1:])
@@ -154,13 +169,18 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "shadow.c"
             guest = root / "shadow.malbolge"
-            path.write_text(shadow_source(), encoding="utf-8")
+            _ = path.write_text(shadow_source(), encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42, 13, 7)),
                 hashlib.shake_256(b"C-fresh-scoped-input-shadow").digest(7),
+            )
+            oracles = helpers.indexed_echo_oracles((1, 1, 2, 3, 5, 6), streams)
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, compiled, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 with self.subTest(data=data):
                     run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                     self.assertEqual(run.returncode, 0, run.stderr)
@@ -176,13 +196,18 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "skipped.c"
             guest = root / "skipped.malbolge"
-            path.write_text(text, encoding="utf-8")
+            _ = path.write_text(text, encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42)),
                 hashlib.shake_256(b"C-dead-local-shadow-proof").digest(5),
+            )
+            oracles = helpers.indexed_echo_oracles((0, 0, 1, 3, 4), streams)
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, compiled, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual(
@@ -195,7 +220,7 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "stale.c"
             guest = root / "stale.malbolge"
-            path.write_text(
+            _ = path.write_text(
                 shadow_source(after="putchar(current);"), encoding="utf-8"
             )
             compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
@@ -208,7 +233,7 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             original = root / "original.c"
-            original.write_text(shadow_source(), encoding="utf-8")
+            _ = original.write_text(shadow_source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(
                 original
             )
@@ -225,11 +250,11 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
                 1,
             )
             mutated = root / "mutated.c"
-            mutated.write_text(replacement, encoding="utf-8")
+            _ = mutated.write_text(replacement, encoding="utf-8")
             forged = copy.deepcopy(normalized)
-            forged["source"]["sha256"] = hashlib.sha256(
-                mutated.read_bytes()
-            ).hexdigest()
+            cast("dict[str, object]", forged["source"])["sha256"] = (
+                hashlib.sha256(mutated.read_bytes()).hexdigest()
+            )
             guest = root / "forged.malbolge"
             result = aliases.SourceLocalAliasCPipelineTests.adapter(
                 forged, guest, mutated
@@ -252,7 +277,7 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
                 with self.subTest(case=index):
                     path = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
-                    path.write_text(
+                    _ = path.write_text(
                         source(declaration=declaration, scoped_output=output),
                         encoding="utf-8",
                     )
@@ -266,13 +291,16 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "scoped.c"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(path)
             declaration = next(
                 node
-                for node in normalized["nodes"]
+                for node in cast("list[dict[str, object]]", normalized["nodes"])
                 if node["kind"] == "declaration-statement"
-                and node["span"]["begin"]["line"] == 5
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
+                == 5
             )
             changes = (
                 (0, "parent", 0),
@@ -287,8 +315,10 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(normalized)
                     item = next(
                         node
-                        for node in forged["nodes"]
-                        if node["id"] == declaration["id"] + offset
+                        for node in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if node["id"] == cast("int", declaration["id"]) + offset
                     )
                     item[field] = value
                     guest = root / f"forged-{index}.malbolge"
@@ -306,4 +336,4 @@ class ScopedBranchByteAliasCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

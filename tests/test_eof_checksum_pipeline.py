@@ -131,8 +131,10 @@ class MutableEofChecksumTests(unittest.TestCase):
                 b"dynamic EOF checksum CFG is unlinked", admitted.stderr
             )
             self.assertIn(
-                b"source-backed prelink has 7 blocks, 19 operations, "
-                b"4 phi edges, 6 phi moves, and 43 reserved guest words",
+                b"".join((
+                    b"source-backed prelink has 7 blocks, 19 operations, ",
+                    b"4 phi edges, 6 phi moves, and 43 reserved guest words",
+                )),
                 admitted.stderr,
             )
             self.assertIn(b"minimum 71 guest code cells", admitted.stderr)

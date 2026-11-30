@@ -295,7 +295,7 @@ class UnsignedLiveGuestParityTests(unittest.TestCase):
                     timeout=45,
                 )
                 self.assertEqual(built.returncode, 0, built.stderr)
-                observed_outputs = []
+                observed_outputs: list[bytes] = []
                 for data in inputs:
                     result = subprocess.run(
                         [str(native)],

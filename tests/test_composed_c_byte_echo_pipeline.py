@@ -120,9 +120,9 @@ class ComposedCByteEchoPipelineTests(unittest.TestCase):
         self, source: Path, repeats: tuple[int, ...], samples: list[bytes]
     ) -> None:
         wrapper = source.with_suffix(".entry.c")
+        main = "int main(void) { emit(); return 0; }\n"
         _ = wrapper.write_text(
-            f'#include "{source.name}"\n'
-            "int main(void) { emit(); return 0; }\n",
+            f'#include "{source.name}"\n{main}',
             encoding="utf-8",
         )
         env = os.environ.copy()
@@ -252,10 +252,10 @@ class ComposedCByteEchoPipelineTests(unittest.TestCase):
                         b"A\n\xfe"[: len(repeats)],
                         b"ABCZ",
                     ]
-                    for _ in range(12):
-                        samples.append(
-                            bytes(seeded.getrandbits(8) for _ in repeats)
-                        )
+                    samples.extend(
+                        bytes(seeded.getrandbits(8) for _ in repeats)
+                        for _ in range(12)
+                    )
                     self._check_publication(
                         source, target, repeats=repeats, samples=samples
                     )

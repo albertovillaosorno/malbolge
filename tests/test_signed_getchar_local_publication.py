@@ -13,7 +13,7 @@
 # - Must-Not:
 #   - Conflate profile EOF residue with C unsigned-char conversion.
 # - Allows:
-#   - Inputs: four frozen local C23 forms and four binary stdin vectors.
+#   - Inputs: bounded local C23 forms and binary stdin vectors.
 #   - Outputs: native/guest parity or typed refusal without guest publication.
 #   - Side effects: bounded isolated compiler and VM processes.
 # - Split-When:
@@ -74,6 +74,39 @@ SHAPES: Final = (
         0,
     ),
     (
+        "immutable-alias-chain",
+        (
+            "int current = getchar();\n    int saved = current;\n    "
+            "int copied = saved;\n    putchar(current);\n    "
+            "putchar(putchar(copied));\n    putchar(saved);"
+        ),
+        4,
+        0,
+    ),
+    (
+        "mixed-explicit-narrowing",
+        (
+            "int current = getchar();\n    int saved = current;\n    "
+            "putchar((unsigned char)current);\n    "
+            "putchar(putchar(saved));\n    "
+            "putchar(putchar(putchar((unsigned char)saved)));"
+        ),
+        6,
+        0,
+    ),
+    (
+        "max-narrowed-output-depth",
+        (
+            "int current = getchar();\n    "
+            + "putchar(" * 16
+            + "(unsigned char)current"
+            + ")" * 16
+            + ";"
+        ),
+        16,
+        0,
+    ),
+    (
         "discarded-prefix-local",
         "getchar();\n    int current = getchar();\n    putchar(current);",
         1,
@@ -98,6 +131,36 @@ SHAPES: Final = (
         1,
     ),
     (
+        "mixed-discard-schedule",
+        (
+            "getchar();\n    getchar();\n    int current = getchar();\n    "
+            "int saved = current;\n    "
+            "putchar(putchar((unsigned char)saved));\n    putchar(current);"
+            "\n    getchar();\n    getchar();"
+        ),
+        3,
+        2,
+    ),
+    (
+        "max-prefix-and-suffix",
+        (
+            "getchar();\n    " * 10
+            + "int current = getchar();\n    putchar(current);"
+            + "\n    getchar();" * 5
+        ),
+        1,
+        10,
+    ),
+    (
+        "max-trailing",
+        (
+            "int current = getchar();\n    putchar(current);"
+            + "\n    getchar();" * 15
+        ),
+        1,
+        0,
+    ),
+    (
         "reassigned-local",
         (
             "int current = getchar();\n    current = getchar();\n    "
@@ -115,12 +178,127 @@ SHAPES: Final = (
         1,
         2,
     ),
+    (
+        "reassigned-alias-chain",
+        (
+            "int first = getchar();\n    int saved = first;\n    "
+            "saved = getchar();\n    int current = saved;\n    "
+            "putchar(current);\n    "
+            "putchar(putchar((unsigned char)saved));"
+        ),
+        3,
+        1,
+    ),
+    (
+        "copied-fresh-binding",
+        (
+            "int first = getchar();\n    int saved = getchar();\n    "
+            "first = saved;\n    putchar(first);\n    putchar(saved);"
+        ),
+        2,
+        1,
+    ),
+    (
+        "refreshed-stale-alias",
+        (
+            "int current = getchar();\n    int saved = current;\n    "
+            "current = getchar();\n    saved = current;\n    "
+            "putchar(saved);"
+        ),
+        1,
+        1,
+    ),
+    (
+        "ten-dead-local-reads",
+        (
+            "int current = getchar();\n    "
+            + "current = getchar();\n    " * 10
+            + "putchar(current);"
+        ),
+        1,
+        10,
+    ),
+    (
+        "discard-between-rebindings",
+        (
+            "int current = getchar();\n    getchar();\n    "
+            "current = getchar();\n    putchar(current);"
+        ),
+        1,
+        2,
+    ),
+    (
+        "discard-before-new-binding",
+        (
+            "int first = getchar();\n    getchar();\n    "
+            "int current = getchar();\n    first = current;\n    "
+            "putchar(first);"
+        ),
+        1,
+        2,
+    ),
+    (
+        "discard-before-refreshed-alias",
+        (
+            "int current = getchar();\n    getchar();\n    "
+            "int saved = current;\n    current = getchar();\n    "
+            "saved = current;\n    putchar(saved);"
+        ),
+        1,
+        2,
+    ),
+    (
+        "ten-mixed-dead-reads",
+        (
+            "int current = getchar();\n    "
+            + "getchar();\n    " * 9
+            + "current = getchar();\n    putchar(current);"
+        ),
+        1,
+        10,
+    ),
 )
+REQUIRED_SHAPES: Final = frozenset({
+    "direct-local",
+    "copied-local",
+    "repeated-local",
+    "immutable-alias-chain",
+    "mixed-explicit-narrowing",
+    "max-narrowed-output-depth",
+    "discard-after-output",
+    "discarded-prefix-local",
+    "two-discarded-prefix-local",
+    "discarded-prefix-alias",
+    "mixed-discard-schedule",
+    "max-prefix-and-suffix",
+    "max-trailing",
+    "reassigned-local",
+    "discarded-prefix-reassigned-local",
+    "reassigned-alias-chain",
+    "copied-fresh-binding",
+    "refreshed-stale-alias",
+    "ten-dead-local-reads",
+    "discard-between-rebindings",
+    "discard-before-new-binding",
+    "discard-before-refreshed-alias",
+    "ten-mixed-dead-reads",
+})
+TRAILING_READ_COUNTS: Final = {
+    "discard-after-output": 1,
+    "mixed-discard-schedule": 2,
+    "max-prefix-and-suffix": 5,
+    "max-trailing": 15,
+}
 VECTORS: Final = (
     ("eof", b"", 255),
     ("nul", b"\x00", 0),
+    ("ascii-boundary", b"\x7f\xff", 127),
+    ("high-boundary", b"\x80\x00", 128),
     ("high", b"\xff", 255),
     ("truncated", b"\x05\x80", 5),
+    ("prefix-eof", bytes(range(10)), 0),
+    ("long-ordered", bytes(range(25)), 0),
+    ("late-high", b"\x80" * 10 + b"\xff" + bytes(range(15)), 128),
 )
 
 
@@ -217,6 +395,8 @@ class SignedGetcharLocalPublicationTests(unittest.TestCase):
                     check=False,
                     timeout=70,
                 )
+                if label in REQUIRED_SHAPES:
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
                 if compiled.returncode != 0:
                     self.assertIn(
                         b"normalized frontend rejected: Unsupported",
@@ -244,6 +424,14 @@ class SignedGetcharLocalPublicationTests(unittest.TestCase):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
                         self.assertEqual(guest.stdout, expected[name])
                         self.assertIn(b"malbolge-steps-v1:", guest.stderr)
+                        if label in REQUIRED_SHAPES:
+                            steps = (
+                                64 + writes + TRAILING_READ_COUNTS.get(label, 0)
+                            )
+                            self.assertEqual(
+                                guest.stderr,
+                                f"malbolge-steps-v1:{steps}\n".encode(),
+                            )
 
 
 if __name__ == "__main__":

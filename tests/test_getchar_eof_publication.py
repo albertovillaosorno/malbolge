@@ -47,6 +47,8 @@ FRONTEND: Final = (
 ADAPTER: Final = ROOT / ".cache/rust/target/debug/c2malbolge_json"
 LAYOUT: Final = ROOT / ".cache/rust/target/debug/malbolge_layout"
 VM: Final = ROOT / ".cache/rust/target/debug/malbolge"
+STDIO_HEADER: Final = "#include <stdio.h>\n"
+MAIN_BODY: Final = "int main(void) { emit(); return 0; }\n"
 SOURCE: Final = "#include <stdio.h>\nvoid emit(void) { putchar(getchar()); }\n"
 VECTORS: Final = (
     ("eof", b"", b"\xff"),
@@ -302,7 +304,7 @@ class GetcharEofPublicationTests(unittest.TestCase):
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, expected)
 
-    def test_repeated_direct_signed_echo_refuses_without_eof_lowering(
+    def test_repeated_direct_signed_echo_preserves_eof_lowering(
         self,
     ) -> None:
         """A valid multi-read C echo cannot publish EOF's profile low byte."""
@@ -342,12 +344,12 @@ class GetcharEofPublicationTests(unittest.TestCase):
                 with self.subTest(source=name):
                     source = directory / f"{name}.c"
                     _ = source.write_text(
-                        f"#include <stdio.h>\nvoid emit(void) {{ {statement} }}\n",
+                        STDIO_HEADER + f"void emit(void) {{ {statement} }}\n",
                         encoding="utf-8",
                     )
                     wrapper = directory / f"{name}-main.c"
                     _ = wrapper.write_text(
-                        f'#include "{name}.c"\nint main(void) {{ emit(); return 0; }}\n',
+                        f'#include "{name}.c"\n' + MAIN_BODY,
                         encoding="utf-8",
                     )
                     expected = [
@@ -407,13 +409,15 @@ class GetcharEofPublicationTests(unittest.TestCase):
                         check=False,
                         timeout=75,
                     )
-                    if compiled.returncode != 0:
+                    if name in {"three", "return"}:
+                        self.assertNotEqual(compiled.returncode, 0)
                         self.assertIn(
                             b"normalized frontend rejected: Unsupported",
                             compiled.stderr,
                         )
                         self.assertFalse(target.exists())
                         continue
+                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     self.assertTrue(target.is_file())
                     for data, oracle in zip(vectors, expected, strict=True):
                         guest = subprocess.run(
@@ -432,11 +436,11 @@ class GetcharEofPublicationTests(unittest.TestCase):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
                         self.assertEqual(guest.stdout, oracle)
 
-    # Safe refusal is mandatory until guest output can convert signed EOF.
-    def test_source_c_eof_conversion_executes_correctly_or_refuses(
+    # The standalone source is now a required signed conversion witness.
+    def test_source_c_eof_conversion_executes_correctly(
         self,
     ) -> None:
-        """A direct getchar output must be correct at EOF or refuse."""
+        """A source-bound standalone getchar output must be correct at EOF."""
         if not all(
             binary.is_file()
             for binary in (CLANG, FRONTEND, ADAPTER, LAYOUT, VM)
@@ -464,15 +468,7 @@ class GetcharEofPublicationTests(unittest.TestCase):
                 check=False,
                 timeout=75,
             )
-            if compiled.returncode != 0:
-                # Unsupported is safe; a timeout, crash, or stray guest file
-                # is not a proof that the compiler rejected this operation.
-                self.assertIn(
-                    b"normalized frontend rejected: Unsupported",
-                    compiled.stderr,
-                )
-                self.assertFalse(target.exists())
-                return
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
             self.assertTrue(
                 target.is_file(), "compiler claimed an absent guest"
             )

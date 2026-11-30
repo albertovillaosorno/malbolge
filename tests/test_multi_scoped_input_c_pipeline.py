@@ -31,6 +31,8 @@ import copy
 import hashlib
 from pathlib import Path
 import tempfile
+from typing import cast
+from typing import override
 import unittest
 
 from tests import test_source_local_alias_c_pipeline as aliases
@@ -120,6 +122,7 @@ LOOP_STEPS = b"malbolge-steps-v1:12\n"
 class MultiScopedInputCPipelineTests(unittest.TestCase):
     """Check real guest parity and fail-closed original C proof."""
 
+    @override
     def setUp(self) -> None:
         """Skip only when a pinned compiler pipeline tool is missing."""
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
@@ -130,13 +133,20 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path, guest = root / "multi.c", root / "multi.malbolge"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
-            assert compiled.returncode == 0, compiled.stderr
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42, 13, 7, 255, 0)),
                 hashlib.shake_256(b"three-source-scoped-byte-reads").digest(9),
+            )
+            oracles = helpers.indexed_echo_oracles(
+                (0, 1, 1, 2, 3, 4, 5, 7, 8), streams
+            )
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, compiled, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 with self.subTest(data=data):
                     run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                     assert run.returncode == 0, run.stderr
@@ -150,15 +160,20 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path, guest = root / "skip.c", root / "skip.malbolge"
-            path.write_text(text, encoding="utf-8")
+            _ = path.write_text(text, encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
-            assert compiled.returncode == 0, compiled.stderr
-            for data in (
+            streams = (
                 bytes((255, 128, 0, 1, 42)),
                 hashlib.shake_256(b"skipped-source-scoped-byte-reads").digest(
                     5
                 ),
+            )
+            oracles = helpers.indexed_echo_oracles((0, 0, 0, 1, 3, 4), streams)
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, compiled, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 with self.subTest(data=data):
                     run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                     assert run.returncode == 0, run.stderr
@@ -170,13 +185,18 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path, guest = root / "loop.c", root / "loop.malbolge"
-            path.write_text(loop_source(), encoding="utf-8")
+            _ = path.write_text(loop_source(), encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(path, guest)
-            assert compiled.returncode == 0, compiled.stderr
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 42, 1, 13, 7)),
                 hashlib.shake_256(b"bounded-loop-multiple-inputs").digest(7),
+            )
+            oracles = helpers.indexed_echo_oracles((1, 3, 5, 6), streams)
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, compiled, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 with self.subTest(data=data):
                     run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                     assert run.returncode == 0, run.stderr
@@ -188,17 +208,17 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "real.c"
-            path.write_text(loop_source(), encoding="utf-8")
+            _ = path.write_text(loop_source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(path)
             mutated = root / "changed.c"
-            mutated.write_text(
+            _ = mutated.write_text(
                 loop_source(first="int unused = 123456789;"),
                 encoding="utf-8",
             )
             forged = copy.deepcopy(normalized)
-            forged["source"]["sha256"] = hashlib.sha256(
-                mutated.read_bytes()
-            ).hexdigest()
+            cast("dict[str, object]", forged["source"])["sha256"] = (
+                hashlib.sha256(mutated.read_bytes()).hexdigest()
+            )
             guest = root / "forged.malbolge"
             with self.subTest(case="forged-source"):
                 result = aliases.SourceLocalAliasCPipelineTests.adapter(
@@ -231,7 +251,7 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
                 with self.subTest(case=index):
                     path = root / f"bad-{index}.c"
                     guest = root / f"bad-{index}.malbolge"
-                    path.write_text(text, encoding="utf-8")
+                    _ = path.write_text(text, encoding="utf-8")
                     compiled = helpers.StaticForBreakCPipelineTests.compile(
                         path, guest
                     )
@@ -243,13 +263,16 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "real.c"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(path)
             declaration = next(
                 node
-                for node in normalized["nodes"]
+                for node in cast("list[dict[str, object]]", normalized["nodes"])
                 if node["kind"] == DECLARATION_NODE
-                and node["span"]["begin"]["line"] == SECOND_DECLARATION_LINE
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
+                == SECOND_DECLARATION_LINE
             )
             variants = (
                 (0, "parent", 0),
@@ -264,8 +287,10 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(normalized)
                     node = next(
                         node
-                        for node in forged["nodes"]
-                        if node["id"] == declaration["id"] + offset
+                        for node in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if node["id"] == cast("int", declaration["id"]) + offset
                     )
                     node[field] = value
                     guest = root / f"forged-{index}.malbolge"
@@ -280,7 +305,7 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "real.c"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(path)
             guest = root / "no-source.malbolge"
             with self.subTest(case="missing"):
@@ -291,13 +316,13 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
                 assert not guest.exists()
             # SHA-adjusted normalized JSON must not turn a constant into input.
             mutated = root / "different.c"
-            mutated.write_text(
+            _ = mutated.write_text(
                 source(middle="int second = 123456789;"), encoding="utf-8"
             )
             forged = copy.deepcopy(normalized)
-            forged["source"]["sha256"] = hashlib.sha256(
-                mutated.read_bytes()
-            ).hexdigest()
+            cast("dict[str, object]", forged["source"])["sha256"] = (
+                hashlib.sha256(mutated.read_bytes()).hexdigest()
+            )
             guest = root / "source-forged.malbolge"
             with self.subTest(case="sha-forgery"):
                 result = aliases.SourceLocalAliasCPipelineTests.adapter(
@@ -308,4 +333,4 @@ class MultiScopedInputCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

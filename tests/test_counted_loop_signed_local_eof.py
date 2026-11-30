@@ -52,7 +52,9 @@ def source_for_trips(trips: int, topology: str = "for") -> str:
             "for-nested": (
                 f"    for (unsigned i = 0U; i < {trips}U; ++i) {{\n"
             ),
-            "while-nested": f"    unsigned i = 0U;\n    while (i < {trips}U) {{\n",
+            "while-nested": (
+                f"    unsigned i = 0U;\n    while (i < {trips}U) {{\n"
+            ),
             "do-nested": "    unsigned i = 0U;\n    do {\n",
         }[topology]
         update = "" if topology == "for-nested" else "        ++i;\n"

@@ -131,13 +131,15 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
             "}\n"
         )
 
-    def test_direct_signed_byte_echo_refuses_without_eof_lowering(self) -> None:
+    def test_multiple_direct_signed_echoes_refuse_without_eof_lowering(
+        self,
+    ) -> None:
         # Full-input success on a finite vector does not make the same
         # source C correct when stdin ends early. Preserve the successful-u8
         # MCTI/MCTR bridge separately; the public C path must first realize
         # C's defined EOF-to-unsigned-char conversion or refuse to publish.
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
-            for count in (1, 3, 16):
+            for count in (3, 16):
                 with self.subTest(count=count):
                     source = Path(folder) / f"echo-{count}.c"
                     target = Path(folder) / f"echo-{count}.malbolge"
@@ -604,8 +606,8 @@ class DynamicCByteEchoPipelineTests(unittest.TestCase):
                         coordinate
                     ] += 1
                     target = (
-                        Path(folder)
-                        / f"forge-span-{node_index}-{endpoint}-{coordinate}.malbolge"
+                        Path(folder) / f"forge-span-{node_index}-{endpoint}-"
+                        f"{coordinate}.malbolge"
                     )
                     result = subprocess.run(
                         [

@@ -34,6 +34,7 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 from typing import final
 from typing import override
@@ -82,7 +83,7 @@ class SignedUnaryCompilerTests(unittest.TestCase):
         )
         result = subprocess.run(
             [
-                "python3.14",
+                sys.executable,
                 "-B",
                 str(DRIVER),
                 "--frontend",

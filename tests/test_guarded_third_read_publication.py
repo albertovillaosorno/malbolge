@@ -35,6 +35,8 @@ import subprocess
 import sys
 import tempfile
 from typing import Final
+from typing import TypedDict
+from typing import cast
 from typing import final
 import unittest
 
@@ -66,6 +68,10 @@ VECTORS: Final = (
     ("third-nul-suffix", b"\x05\x80\x00\xff", b"\x05\x9a", 175),
     ("first-high-second-high", b"\xff\xff\x01", b"\xff\x9a", 175),
 )
+
+
+class _NormalizedDocument(TypedDict):
+    nodes: list[dict[str, object]]
 
 
 def environment() -> dict[str, str]:
@@ -110,7 +116,7 @@ class GuardedThirdReadPublicationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             temp = Path(directory)
             wrapper = temp / "main.c"
-            wrapper.write_text(
+            _ = wrapper.write_text(
                 (
                     f'#include "{SOURCE}"\n'
                     f"int main(void) {{ emit(); return 0; }}\n"
@@ -196,7 +202,9 @@ class GuardedThirdReadPublicationTests(unittest.TestCase):
     def test_forged_third_read_and_changed_source_never_publish(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             temp = Path(directory)
-            forged = json.loads(NORMALIZED.read_bytes())
+            forged = cast(
+                "_NormalizedDocument", json.loads(NORMALIZED.read_bytes())
+            )
             self.assertEqual(
                 forged["nodes"][42]["reference"], "external:getchar"
             )
@@ -221,7 +229,7 @@ class GuardedThirdReadPublicationTests(unittest.TestCase):
             self.assertIn(b"normalized frontend rejected", adapter.stderr)
             self.assertFalse(output.exists())
             altered = temp / "altered.c"
-            altered.write_bytes(
+            _ = altered.write_bytes(
                 SOURCE.read_bytes().replace(
                     b"getchar();\n    }", b"getchar(), getchar();\n    }"
                 )
@@ -249,4 +257,4 @@ class GuardedThirdReadPublicationTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()
