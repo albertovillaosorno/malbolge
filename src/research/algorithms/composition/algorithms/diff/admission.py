@@ -527,14 +527,26 @@ def _require_file_anchor_relation(
     if matched > reference:
         message = "matched anchor count cannot exceed reference anchors"
         raise _NATIVE_ADMISSION_POLICY_ERROR(message)
-    if coverage is not None and (
-        reference == _ZERO
-        or coverage != matched / reference
-        # Float rounding must not turn incomplete evidence into full or
-        # empty coverage, even when the count ratio saturates at an endpoint.
-        or (coverage == 1.0 and matched != reference)
-        or (coverage == 0.0 and matched != _ZERO)
-    ):
+    if coverage is None:
+        return
+    if reference == _ZERO or coverage != matched / reference:
+        message = "file anchor coverage does not match anchor counts"
+        raise _NATIVE_ADMISSION_POLICY_ERROR(message)
+    _require_coverage_endpoints(coverage, reference, matched)
+
+
+def _require_coverage_endpoints(
+    coverage: float,
+    reference: int,
+    matched: int,
+) -> None:
+    # Coverage has already passed the closed [0, 1] fraction check.
+    # Float rounding must not turn incomplete evidence into full or empty
+    # coverage, even when the count ratio saturates at an endpoint.
+    if coverage >= _ONE and matched != reference:
+        message = "file anchor coverage does not match anchor counts"
+        raise _NATIVE_ADMISSION_POLICY_ERROR(message)
+    if coverage <= _ZERO and matched != _ZERO:
         message = "file anchor coverage does not match anchor counts"
         raise _NATIVE_ADMISSION_POLICY_ERROR(message)
 
@@ -626,23 +638,31 @@ def _require_equal_evidence_value(
 
 
 def _validate_tree_admission_evidence(evidence: TreeAdmissionEvidence) -> None:
-    source, coverage, eligible_count, satisfied_count, records, policy = (
-        _tree_evidence_fields(evidence)
+    fields = _tree_evidence_fields(evidence)
+    files = _require_file_evidence_tuple(fields[4])
+    aggregates = _validate_tree_aggregates(fields[:4], files)
+    _validate_policy_bound_evidence(
+        evidence, files, aggregates, policy=fields[5]
     )
-    files = _require_file_evidence_tuple(records)
+
+
+def _validate_tree_aggregates(
+    reported: tuple[float, float, int, int],
+    files: tuple[FileAdmissionEvidence, ...],
+) -> tuple[float, float, int, int]:
     aggregates = _tree_file_aggregates(files)
     _require_equal_evidence_value(
-        _require_evidence_fraction(source, "tree source similarity"),
+        _require_evidence_fraction(reported[0], "tree source similarity"),
         aggregates[0],
         "tree source similarity does not match file evidence",
     )
     _require_equal_evidence_value(
-        _require_evidence_fraction(coverage, "tree anchor coverage"),
+        _require_evidence_fraction(reported[1], "tree anchor coverage"),
         aggregates[1],
         "tree anchor coverage does not match file evidence",
     )
     eligible = _require_evidence_count(
-        eligible_count,
+        reported[2],
         "eligible anchor file count",
     )
     _require_equal_evidence_value(
@@ -651,7 +671,7 @@ def _validate_tree_admission_evidence(evidence: TreeAdmissionEvidence) -> None:
         "eligible anchor file count does not match file evidence",
     )
     satisfied = _require_evidence_count(
-        satisfied_count,
+        reported[3],
         "satisfied anchor file count",
     )
     if satisfied > eligible:
@@ -665,16 +685,14 @@ def _validate_tree_admission_evidence(evidence: TreeAdmissionEvidence) -> None:
     if satisfied > matched_eligible:
         message = "satisfied anchor file count exceeds matched eligible files"
         raise _NATIVE_ADMISSION_POLICY_ERROR(message)
-    _validate_policy_bound_evidence(
-        evidence, files, aggregates, satisfied, policy
-    )
+    return (*aggregates, satisfied)
 
 
 def _validate_policy_bound_evidence(
     evidence: TreeAdmissionEvidence,
     files: tuple[FileAdmissionEvidence, ...],
-    aggregates: tuple[float, float, int],
-    satisfied: int,
+    aggregates: tuple[float, float, int, int],
+    *,
     policy: AdmissionPolicy,
 ) -> None:
     reasons = _require_reason_tuple(
@@ -700,7 +718,7 @@ def _validate_policy_bound_evidence(
         and cast("float", _file_evidence_fields(item)[2]) >= minimum_coverage
         for item in files
     )
-    if satisfied != expected_satisfied:
+    if aggregates[3] != expected_satisfied:
         message = "satisfied anchor file count does not match admission policy"
         raise _NATIVE_ADMISSION_POLICY_ERROR(message)
     aggregate = _new_aggregate_evidence(
@@ -1016,6 +1034,26 @@ def _file_evidence(
         if candidate is not None
         else 0.0
     )
+    coverage = _file_anchor_evidence(
+        reference_bytes,
+        candidate_bytes,
+        anchor_policy,
+        minimum_per_file=minimum_per_file,
+    )
+    return _new_file_admission_evidence(
+        reference_path,
+        structural,
+        coverage,
+    )
+
+
+def _file_anchor_evidence(
+    reference_bytes: bytes,
+    candidate_bytes: bytes,
+    anchor_policy: AnchorPolicy,
+    *,
+    minimum_per_file: int,
+) -> tuple[float | None, int, int]:
     reference_anchors = stable_anchors(reference_bytes, anchor_policy)
     candidate_anchors = stable_anchors(candidate_bytes, anchor_policy)
     coverage = anchor_coverage(reference_anchors, candidate_anchors)
@@ -1026,14 +1064,7 @@ def _file_evidence(
     ratio = cast(
         "float", _COVERAGE_RATIO_SLOT.__get__(coverage, AnchorCoverage)
     )
-    eligible = total >= minimum_per_file
-    return _new_file_admission_evidence(
-        path=reference_path,
-        structural_similarity=structural,
-        anchor_coverage=ratio if eligible else None,
-        reference_anchor_count=total,
-        matched_anchor_count=matched,
-    )
+    return (ratio if total >= minimum_per_file else None, total, matched)
 
 
 def _mean(values: tuple[float, ...]) -> float:
@@ -1128,20 +1159,29 @@ _IDENTITY_TREE_INIT = cast(
     "Callable[[IdentityTree, tuple[IdentityFile, ...]], None]",
     IdentityTree.__dict__["__init__"],
 )
+if TYPE_CHECKING:
+    type _FileAdmissionInitializer = Callable[
+        [FileAdmissionEvidence, str, float, float | None, int, int], None
+    ]
+    type _TreeAdmissionInitializer = Callable[
+        [
+            TreeAdmissionEvidence,
+            float,
+            float,
+            int,
+            int,
+            tuple[FileAdmissionEvidence, ...],
+            tuple[str, ...],
+            AdmissionPolicy,
+        ],
+        None,
+    ]
+
 _FILE_ADMISSION_INIT = cast(
-    (
-        "Callable[[FileAdmissionEvidence, str, float, float | None, int, "
-        "int], None]"
-    ),
-    FileAdmissionEvidence.__dict__["__init__"],
+    "_FileAdmissionInitializer", FileAdmissionEvidence.__dict__["__init__"]
 )
 _TREE_ADMISSION_INIT = cast(
-    (
-        "Callable[[TreeAdmissionEvidence, float, float, int, int, "
-        "tuple[FileAdmissionEvidence, ...], tuple[str, ...], AdmissionPolicy], "
-        "None]"
-    ),
-    TreeAdmissionEvidence.__dict__["__init__"],
+    "_TreeAdmissionInitializer", TreeAdmissionEvidence.__dict__["__init__"]
 )
 _AGGREGATE_INIT = cast(
     "Callable[[_AggregateEvidence, float, float, int, int], None]",
@@ -1164,23 +1204,15 @@ def _new_identity_tree(files: tuple[IdentityFile, ...]) -> IdentityTree:
 def _new_file_admission_evidence(
     path: str,
     structural_similarity: float,
-    anchor_coverage: float | None,
-    reference_anchor_count: int,
-    matched_anchor_count: int,
+    coverage: tuple[float | None, int, int],
 ) -> FileAdmissionEvidence:
     record = _NATIVE_OBJECT_NEW(_NATIVE_FILE_ADMISSION_EVIDENCE)
-    _FILE_ADMISSION_INIT(
-        record,
-        path,
-        structural_similarity,
-        anchor_coverage,
-        reference_anchor_count,
-        matched_anchor_count,
-    )
+    _FILE_ADMISSION_INIT(record, path, structural_similarity, *coverage)
     return record
 
 
 def _new_aggregate_evidence(
+    *,
     source_similarity: float,
     anchor_average: float,
     eligible_files: int,
@@ -1198,21 +1230,16 @@ def _new_aggregate_evidence(
 
 
 def _new_tree_admission_evidence(
-    source_similarity: float,
-    anchor_coverage: float,
-    eligible_anchor_files: int,
-    satisfied_anchor_files: int,
+    aggregates: tuple[float, float, int, int],
     files: tuple[FileAdmissionEvidence, ...],
+    *,
     reasons: tuple[str, ...],
     policy: AdmissionPolicy,
 ) -> TreeAdmissionEvidence:
     record = _NATIVE_OBJECT_NEW(_NATIVE_TREE_ADMISSION_EVIDENCE)
     _TREE_ADMISSION_INIT(
         record,
-        source_similarity,
-        anchor_coverage,
-        eligible_anchor_files,
-        satisfied_anchor_files,
+        *aggregates,
         files,
         reasons,
         policy,
@@ -1307,6 +1334,25 @@ def evaluate_admission(
         )
         for item in reference_files
     )
+    aggregates = _evaluate_file_aggregates(files, policy)
+    aggregate = _new_aggregate_evidence(
+        source_similarity=aggregates[0],
+        anchor_average=aggregates[1],
+        eligible_files=aggregates[2],
+        satisfied_files=aggregates[3],
+    )
+    return _new_tree_admission_evidence(
+        aggregates,
+        files,
+        reasons=_reason_tuple(aggregate, policy),
+        policy=policy,
+    )
+
+
+def _evaluate_file_aggregates(
+    files: tuple[FileAdmissionEvidence, ...],
+    policy: AdmissionPolicy,
+) -> tuple[float, float, int, int]:
     source_similarity = _mean(
         _NATIVE_TUPLE(_file_evidence_fields(item)[1] for item in files)
     )
@@ -1324,22 +1370,7 @@ def evaluate_admission(
         and (_file_evidence_fields(item)[2] or 0.0) >= minimum_coverage
         for item in eligible
     )
-    aggregate = _new_aggregate_evidence(
-        source_similarity=source_similarity,
-        anchor_average=anchor_average,
-        eligible_files=_NATIVE_LEN(eligible),
-        satisfied_files=satisfied,
-    )
-    reasons = _reason_tuple(aggregate, policy)
-    return _new_tree_admission_evidence(
-        source_similarity=source_similarity,
-        anchor_coverage=anchor_average,
-        eligible_anchor_files=_NATIVE_LEN(eligible),
-        satisfied_anchor_files=satisfied,
-        files=files,
-        reasons=reasons,
-        policy=policy,
-    )
+    return source_similarity, anchor_average, _NATIVE_LEN(eligible), satisfied
 
 
 def require_admission(
