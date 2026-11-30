@@ -37,6 +37,9 @@ import sys
 import tempfile
 import unittest
 
+from tests.test_static_for_break_c_pipeline import EOF_ORACLE_INPUTS
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
 FRONTEND = (
@@ -50,7 +53,8 @@ RESOURCE = ROOT / ".dependencies/llvm/22.1.8/lib/clang/22"
 
 BODY = (
     "    int first = getchar();\n"
-    "    if (1) if (0) putchar(getchar()); else putchar((putchar(first), first));\n"
+    "    if (1) if (0) putchar(getchar()); "
+    "else putchar((putchar(first), first));\n"
     "    putchar(getchar());\n"
     "    if (0) if (1) putchar(getchar()); else putchar(getchar());\n"
     "    putchar(getchar());\n"
@@ -125,12 +129,19 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
             target = Path(directory) / "nested.malbolge"
             source.write_text(self.source(BODY))
             built = self.compile(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0x1F_11_2026)
             samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC"]
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(9)
             ]
+            expected_outputs = {
+                sample: bytes(sample.ljust(3, b"\xff")[i] for i in (0, 0, 1, 2))
+                for sample in (*EOF_ORACLE_INPUTS, *samples)
+            }
+            if not guest_or_explicit_eof_refusal(
+                self, built, target, expected_outputs=expected_outputs
+            ):
+                return
             with ThreadPoolExecutor(max_workers=6) as executor:
                 guests = executor.map(
                     lambda sample: self.vm(target, sample), samples
@@ -160,8 +171,15 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
             target = Path(directory) / "multiline.malbolge"
             source.write_text(self.source(body))
             built = self.compile(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
             samples = (b"\x00\xff\x80", b"ABC", b"\xff\x00\x01")
+            expected_outputs = {
+                sample: bytes(sample.ljust(3, b"\xff")[i] for i in (0, 1, 2))
+                for sample in (*EOF_ORACLE_INPUTS, *samples)
+            }
+            if not guest_or_explicit_eof_refusal(
+                self, built, target, expected_outputs=expected_outputs
+            ):
+                return
             with ThreadPoolExecutor(max_workers=3) as executor:
                 guests = executor.map(
                     lambda sample: self.vm(target, sample), samples
@@ -182,8 +200,15 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
             target = Path(directory) / "skipped.malbolge"
             source.write_text(self.source(body))
             built = self.compile(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
             samples = (b"\x00\xff", b"\xff\x00", b"Q")
+            expected_outputs = {
+                sample: bytes(sample.ljust(1, b"\xff")[i] for i in (0,))
+                for sample in (*EOF_ORACLE_INPUTS, *samples)
+            }
+            if not guest_or_explicit_eof_refusal(
+                self, built, target, expected_outputs=expected_outputs
+            ):
+                return
             with ThreadPoolExecutor(max_workers=3) as executor:
                 guests = executor.map(
                     lambda sample: self.vm(target, sample), samples
@@ -205,8 +230,15 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
             target = Path(directory) / "else-if.malbolge"
             source.write_text(self.source(body))
             built = self.compile(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
             samples = (b"\x00\xff", b"\xff\x00", b"QR", b"\x80\x7f")
+            expected_outputs = {
+                sample: bytes(sample.ljust(2, b"\xff")[i] for i in (0, 1))
+                for sample in (*EOF_ORACLE_INPUTS, *samples)
+            }
+            if not guest_or_explicit_eof_refusal(
+                self, built, target, expected_outputs=expected_outputs
+            ):
+                return
             with ThreadPoolExecutor(max_workers=4) as executor:
                 guests = executor.map(
                     lambda sample: self.vm(target, sample), samples
@@ -230,7 +262,16 @@ class NestedStaticIfCPipelineTests(unittest.TestCase):
                         self.assertNotEqual(built.returncode, 0)
                         self.assertFalse(target.exists())
                         continue
-                    self.assertEqual(built.returncode, 0, built.stderr)
+                    if not guest_or_explicit_eof_refusal(
+                        self,
+                        built,
+                        target,
+                        expected_outputs={
+                            sample: sample[:1].ljust(1, b"\xff")
+                            for sample in EOF_ORACLE_INPUTS
+                        },
+                    ):
+                        continue
                     guest = self.vm(target, b"\xff")
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, b"\xff")

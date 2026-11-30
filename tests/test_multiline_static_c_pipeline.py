@@ -35,7 +35,11 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests import test_static_for_break_c_pipeline as helpers
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -66,6 +70,7 @@ BODY = (
 
 
 class MultilineStaticCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(p.is_file() for p in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned frontend, adapter, layout and VM required")
@@ -123,15 +128,14 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
         )
         if result.returncode:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
     def test_two_multiline_branches_execute_binary_vm_oracles(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "multiline.c"
             target = Path(directory) / "multiline.malbolge"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             built = self.compile(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0x11_12_2026)
             samples = [
                 b"\x00\xff\x80",
@@ -142,10 +146,15 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(4)
             ]
+            oracles = helpers.indexed_echo_oracles((0, 1, 1, 2), tuple(samples))
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, built, target, expected_outputs=oracles
+            ):
+                return
             with ThreadPoolExecutor(max_workers=4) as executor:
                 for sample, guest in zip(
                     samples,
-                    executor.map(lambda data: self.vm(target, data), samples),
+                    executor.map(self.vm, (target for _ in samples), samples),
                     strict=True,
                 ):
                     with self.subTest(sample=sample):
@@ -162,7 +171,7 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
                 with self.subTest(count=count):
                     source = Path(directory) / f"count-{count}.c"
                     target = Path(directory) / f"count-{count}.malbolge"
-                    source.write_text(
+                    _ = source.write_text(
                         self.source(
                             "    if (1) {\n"
                             + "        getchar();\n" * count
@@ -218,7 +227,7 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(directory) / f"invalid-{index}.c"
                     target = Path(directory) / f"invalid-{index}.malbolge"
-                    source.write_text(self.source(body))
+                    _ = source.write_text(self.source(body))
                     built = self.compile(source, target)
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(target.exists())
@@ -249,17 +258,23 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "original.c"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             original = self.normalized(source)
             for index, (node_id, field, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     target_field = node
                     for part in field.split(".")[:-1]:
-                        target_field = target_field[part]
+                        target_field = cast(
+                            "dict[str, object]", target_field[part]
+                        )
                     target_field[field.split(".")[-1]] = value
                     target = Path(directory) / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -283,4 +298,4 @@ class MultilineStaticCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

@@ -216,7 +216,7 @@ class GuestByteTernaryIfCPipelineTests(unittest.TestCase):
                     and node["kind"] == "integer-literal"
                     and node["literal"] == "0"
                 )
-                if field in ("literal", "constant_integer"):
+                if field in {"literal", "constant_integer"}:
                     integer[field] = "1"
                 elif field == "parent":
                     integer[field] = 0

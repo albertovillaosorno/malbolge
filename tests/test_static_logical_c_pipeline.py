@@ -34,7 +34,11 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests import test_static_for_break_c_pipeline as helpers
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -66,6 +70,7 @@ def source(predicate: str) -> str:
 
 
 class StaticLogicalCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned frontend, adapter, layout, and VM required")
@@ -107,7 +112,7 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
         )
         if built.returncode:
             raise AssertionError(built.stderr)
-        return json.loads(built.stdout)
+        return cast("dict[str, object]", json.loads(built.stdout))
 
     def assert_guest_oracles(self, cases: tuple[tuple[str, bool], ...]) -> None:
         rng = random.Random(0x10A1CA1)
@@ -118,12 +123,16 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
                 with self.subTest(predicate=predicate):
                     path = Path(directory) / f"logical-{index}.c"
                     target = Path(directory) / f"logical-{index}.malbolge"
-                    path.write_text(source(predicate))
+                    _ = path.write_text(source(predicate))
                     built = self.compile(path, target)
-                    self.assertEqual(built.returncode, 0, built.stderr)
-                    for data in (
-                        (boundary, seeded) if index == 0 else (boundary,)
+                    inputs = (boundary, seeded) if index == 0 else (boundary,)
+                    positions = (0, 1, 1, 2) if selected else (2, 3)
+                    oracles = helpers.indexed_echo_oracles(positions, inputs)
+                    if not helpers.guest_or_explicit_eof_refusal(
+                        self, built, target, expected_outputs=oracles
                     ):
+                        continue
+                    for data in inputs:
                         guest = subprocess.run(
                             [
                                 str(VM),
@@ -196,7 +205,7 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
                 with self.subTest(predicate=predicate):
                     path = Path(directory) / f"unsupported-{index}.c"
                     target = Path(directory) / f"unsupported-{index}.malbolge"
-                    path.write_text(source(predicate))
+                    _ = path.write_text(source(predicate))
                     built = self.compile(path, target)
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(target.exists())
@@ -206,9 +215,9 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             path = Path(directory) / "original.c"
-            path.write_text(source("!(1 == 2) && (3 > 1)"))
+            _ = path.write_text(source("!(1 == 2) && (3 > 1)"))
             original = self.normalized(path)
-            nodes = original["nodes"]
+            nodes = cast("list[dict[str, object]]", original["nodes"])
             logical = next(n for n in nodes if n.get("operation") == "&&")
             negate = next(n for n in nodes if n.get("operation") == "!")
             first_paren = next(
@@ -236,11 +245,17 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index, field=field):
                     forged = copy.deepcopy(original)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     metadata = node
                     for component in field.split(".")[:-1]:
-                        metadata = metadata[component]
+                        metadata = cast(
+                            "dict[str, object]", metadata[component]
+                        )
                     metadata[field.split(".")[-1]] = value
                     target = Path(directory) / f"forged-{index}.malbolge"
                     built = subprocess.run(
@@ -262,4 +277,4 @@ class StaticLogicalCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

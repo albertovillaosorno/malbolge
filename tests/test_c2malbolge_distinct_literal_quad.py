@@ -22,13 +22,13 @@
 # - Merge-When:
 #   - Public compiler tests own the same four-byte source/output boundary.
 # - Summary:
-#   - Four independent guest CrazyData outputs implement exact T=4> C source.
+#   - Verified guest output implements bounded four-literal C sources.
 # - Description:
 #   - Proves publication through the pinned frontend and normative guest VM.
 # - Usage:
 #   - python3.14 -B -m unittest tests.test_c2malbolge_distinct_literal_quad -v
 # - Defaults:
-#   - No other four-output sequence or partial-prefix source is admitted.
+#   - Unproved traces and partial-prefix sources are not admitted.
 
 """Real pinned C frontend to four distinct guest-computed Malbolge bytes."""
 
@@ -42,6 +42,8 @@ import tempfile
 from typing import final
 from typing import override
 import unittest
+
+from tests import test_skipped_ternary_logical_c_pipeline as cast_oracle
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -134,14 +136,37 @@ class DistinctLiteralQuadSourceTests(unittest.TestCase):
             self.assertEqual(guest.stdout, b"T=4>")
             self.assertEqual(guest.stderr, b"malbolge-steps-v1:21\n")
 
+    def test_changed_fourth_literal_matches_native_and_guest(self) -> None:
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as name:
+            directory = Path(name)
+            compiled, artifact = self.compile(
+                directory,
+                "changed-fourth",
+                "putchar('T'); putchar('='); putchar('4'); putchar('?');",
+            )
+            expected = b"T=4?"
+            native = cast_oracle.SkippedTernaryLogicalPipelineTests()
+            native.assert_native_cast_oracle(
+                directory / "changed-fourth.c", expected
+            )
+            self.assertEqual(compiled.returncode, 0, compiled.stderr)
+            self.assertTrue(artifact.is_file())
+            for stdin in (b"", bytes((0, 255, 128))):
+                run = subprocess.run(
+                    [str(VM), str(artifact), "--input-stdin", "--report-steps"],
+                    input=stdin,
+                    capture_output=True,
+                    check=False,
+                    timeout=60,
+                )
+                self.assertEqual(run.returncode, 0, run.stderr)
+                self.assertEqual(run.stdout, expected)
+                self.assertEqual(run.stderr, b"malbolge-steps-v1:21\n")
+
     def test_unsupported_quadruples_and_prefixes_never_publish(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as name:
             directory = Path(name)
             for stem, statements in (
-                (
-                    "bad-fourth",
-                    "putchar('T'); putchar('='); putchar('4'); putchar('?');",
-                ),
                 ("missing-fourth", "putchar('T'); putchar('='); putchar('4');"),
                 ("missing-third", "putchar('T'); putchar('=');"),
                 (

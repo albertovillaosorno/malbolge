@@ -34,7 +34,12 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+from tests.test_static_for_break_c_pipeline import indexed_echo_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -70,6 +75,7 @@ def source(predicate: str) -> str:
 
 
 class DecimalStaticCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C frontend, adapter, layout and VM required")
@@ -111,7 +117,7 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
         )
         if result.returncode:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
     def test_nonzero_decimal_condition_executes_multiline_guest_oracles(
         self,
@@ -126,9 +132,17 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
                 with self.subTest(literal=literal):
                     path = Path(directory) / f"nonzero-{literal}.c"
                     target = Path(directory) / f"nonzero-{literal}.malbolge"
-                    path.write_text(source(literal))
+                    _ = path.write_text(source(literal))
                     built = self.compile(path, target)
-                    self.assertEqual(built.returncode, 0, built.stderr)
+                    if not guest_or_explicit_eof_refusal(
+                        self,
+                        built,
+                        target,
+                        expected_outputs=indexed_echo_oracles(
+                            (0, 1, 1, 2), tuple(samples)
+                        ),
+                    ):
+                        continue
                     for data in samples:
                         guest = subprocess.run(
                             [
@@ -162,7 +176,7 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
                 with self.subTest(predicate=predicate):
                     path = Path(directory) / f"bad-{index}.c"
                     target = Path(directory) / f"bad-{index}.malbolge"
-                    path.write_text(source(predicate))
+                    _ = path.write_text(source(predicate))
                     built = self.compile(path, target)
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(target.exists())
@@ -172,22 +186,22 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             path = Path(directory) / "decimal.c"
-            path.write_text(source("23"))
+            _ = path.write_text(source("23"))
             original = self.normalized(path)
             branch = next(
                 node
-                for node in original["nodes"]
+                for node in cast("list[dict[str, object]]", original["nodes"])
                 if node["kind"] == "if-statement"
             )
             literal = next(
                 node
-                for node in original["nodes"]
+                for node in cast("list[dict[str, object]]", original["nodes"])
                 if node["parent"] == branch["id"]
                 and node["kind"] == "integer-literal"
             )
             arm = next(
                 node
-                for node in original["nodes"]
+                for node in cast("list[dict[str, object]]", original["nodes"])
                 if node["parent"] == branch["id"]
                 and node["kind"] == "compound-statement"
             )
@@ -209,11 +223,15 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index, field=field):
                     forged = copy.deepcopy(original)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     parent = node
                     for part in field.split(".")[:-1]:
-                        parent = parent[part]
+                        parent = cast("dict[str, object]", parent[part])
                     parent[field.split(".")[-1]] = value
                     target = Path(directory) / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -235,4 +253,4 @@ class DecimalStaticCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

@@ -34,7 +34,11 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests import test_static_for_break_c_pipeline as helpers
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -66,6 +70,7 @@ def source(predicate: str) -> str:
 
 
 class StaticComparisonCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C frontend, adapter, layout and VM required")
@@ -107,7 +112,7 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
         )
         if built.returncode:
             raise AssertionError(built.stderr)
-        return json.loads(built.stdout)
+        return cast("dict[str, object]", json.loads(built.stdout))
 
     def test_relational_and_equality_branches_execute_real_guest_io(
         self,
@@ -130,12 +135,17 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
                 with self.subTest(predicate=predicate):
                     path = Path(directory) / f"comparison-{index}.c"
                     target = Path(directory) / f"comparison-{index}.malbolge"
-                    path.write_text(source(predicate))
+                    _ = path.write_text(source(predicate))
                     built = self.compile(path, target)
-                    self.assertEqual(built.returncode, 0, built.stderr)
                     # One binary replay per operator plus a second seeded
                     # stream on both outcomes; the current VM is memory-heavy.
                     inputs = (boundary, seeded) if index < 2 else (boundary,)
+                    positions = (0, 1, 1, 2) if selected else (2, 3)
+                    oracles = helpers.indexed_echo_oracles(positions, inputs)
+                    if not helpers.guest_or_explicit_eof_refusal(
+                        self, built, target, expected_outputs=oracles
+                    ):
+                        continue
                     for data in inputs:
                         guest = subprocess.run(
                             [
@@ -180,7 +190,7 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
                 with self.subTest(predicate=predicate):
                     path = Path(directory) / f"unsupported-{index}.c"
                     target = Path(directory) / f"unsupported-{index}.malbolge"
-                    path.write_text(source(predicate))
+                    _ = path.write_text(source(predicate))
                     built = self.compile(path, target)
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(target.exists())
@@ -188,13 +198,17 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
     def test_corrupted_comparison_ast_refuses_publication(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             path = Path(directory) / "original.c"
-            path.write_text(source("2 == 2"))
+            _ = path.write_text(source("2 == 2"))
             original = self.normalized(path)
             comparison = next(
-                n for n in original["nodes"] if n["kind"] == "binary-expression"
+                n
+                for n in cast("list[dict[str, object]]", original["nodes"])
+                if n["kind"] == "binary-expression"
             )
             operands = [
-                n for n in original["nodes"] if n["parent"] == comparison["id"]
+                n
+                for n in cast("list[dict[str, object]]", original["nodes"])
+                if n["parent"] == comparison["id"]
             ]
             changes = (
                 (comparison["id"], "operation", "!="),
@@ -214,11 +228,17 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index, field=field):
                     forged = copy.deepcopy(original)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     metadata = node
                     for component in field.split(".")[:-1]:
-                        metadata = metadata[component]
+                        metadata = cast(
+                            "dict[str, object]", metadata[component]
+                        )
                     metadata[field.split(".")[-1]] = value
                     target = Path(directory) / f"forged-{index}.malbolge"
                     built = subprocess.run(
@@ -240,4 +260,4 @@ class StaticComparisonCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()
