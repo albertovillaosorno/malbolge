@@ -865,7 +865,6 @@ EOF conversion, executable source-C branch, or loop. Original P2 source
 still refuses publication. Evidence:
 `docs/technical/compiler/source-indirect-guest-suffix.md`.
 
-
 A 135-cell source-loaded three-input fold now completes a genuine indirect
 return through previously encrypted C67..C82: terminal C128 `i` reads
 source-valid M109=66, reaches an earlier encrypted C82 `v`, and halts in
@@ -1178,7 +1177,6 @@ evidence describe the old priority scheme, not the current phase.
   implement C23 arithmetic, signed EOF normalization, loop phi transfers
   or source-C checksum publication. See the technical contract and
   `tests/compiler_live_two_input_fold.rs`.
-
 
 - On 2026-11-23 the source-authenticated automatic phi-pad planner added
   an optional **pre-snapshot entry address** alongside sparse writes and
@@ -1504,7 +1502,6 @@ evidence describe the old priority scheme, not the current phase.
   read the actual loader words and execute both data writes and encryption.
   The counterexample excludes only the fixed direct-adjacency grammar;
   nonlocal rotation, control and later overwrite remain viable directions.
-
 
 - On 2026-11-20, exact 82-step Iy converter VM runs prove C78 writes
   M96=`2` for second byte `0x02`, versus M96=`62,207` for true EOF. Both
@@ -2296,7 +2293,6 @@ evidence describe the old priority scheme, not the current phase.
   The original five checksum vectors still refuse at the unlinked CFG,
   and P2 remains open.
 
-
 - On 2026-11-19, a distinct source-valid 91-cell N15 `Iy` guest now
   physically completes all nine rotations of the **correct** C23 seed
   M[95]=7,174,404 -> 7,138,732, preserving M[96]=121. The mandatory
@@ -2310,7 +2306,6 @@ evidence describe the old priority scheme, not the current phase.
   post-input `p` pair, EOF branch, mutable checksum or source-C linkage.
   The original five checksum cases still fail closed at dynamic CFG.
   P2 remains open.
-
 
 - On 2026-11-19, a separate 91-cell source-valid N15 guest using the
   actual C23 `Iy` loader seed now repairs a real data-pointer trap with
@@ -2398,7 +2393,6 @@ evidence describe the old priority scheme, not the current phase.
   implement the checksum. Its C=127 rotation touches M[156], so the old
   `[153,196)` C-state reservation now fails isolation and must not be
   reused. The original whole-C checksum remains unlinked and P2 is open.
-
 
 - On 2026-11-18, a distinct 132-cell normative N15 guest candidate
   now emits its first **physical input-dependent** byte at C=54, ahead of
@@ -2756,7 +2750,6 @@ evidence describe the old priority scheme, not the current phase.
   across EOF and binary input. The second word, actual conditional `i`,
   loop-carried checksum and guest branch remain unimplemented. P2 is open.
 
-
 - On 2026-11-18, a trit-5 loader invariant proved why the previously
   admitted two-`p` EOF word plan still cannot be physical guest control.
   The graphical source-tail seed and every untouched expanded loader word
@@ -2767,7 +2760,6 @@ evidence describe the old priority scheme, not the current phase.
   space and operand alternatives; the canonical word admission, C23 native
   oracle and unchanged complete checksum refusal remain separate. No
   guest branch, checksum loop or output is claimed; P2 remains active.
-
 
 - On 2026-11-18, a red-first two-crazy EOF control-word checker and
   independent 15-trit digit oracle proved a 257-case mathematical split:
@@ -2841,7 +2833,6 @@ evidence describe the old priority scheme, not the current phase.
   propagation, **not** guest dynamic mutable arithmetic or EOF branching.
   The original full checksum remains refused at declaration `29:5`.
 
-
 - On 2026-11-17, a red-first two-discarded-signed-read source reached a
   real six-step byte-11 guest. An independent 94-phase positional layout
   probe then found 36 distinct candidate output bytes after two reads.
@@ -2851,7 +2842,6 @@ evidence describe the old priority scheme, not the current phase.
   typed/ternary VM regressions. Byte 223 still refuses without publication;
   third reads and duplicate signed SSA IDs remain outside this slice.
   The mutable EOF checksum still rejects its first declaration at 29:5.
-
 
 - On 2026-11-17, complete C23 conditional-output sources using a signed
   `int current = getchar()` in a counted `for` loop still published a genuine
@@ -2913,7 +2903,6 @@ evidence describe the old priority scheme, not the current phase.
   including raw EOF and binary stdin. This does not perform C23 EOF-to-byte
   conversion, compile mutable source-C state, or close the checksum's
   declaration refusal at `29:5`.
-
 
 - On 2026-11-17, a red-first layout test showed that a 23-cell N15
   `p(`-seeded source could execute nine real `*; j` rotations of one
@@ -3050,7 +3039,6 @@ evidence describe the old priority scheme, not the current phase.
   direct signed `putchar(getchar())` now refuse without publication.
   The checksum's source declaration/observable storage and EOF-driven branch
   remain unsupported, so this is not the P2 whole-program acceptance.
-
 
 - On 2026-11-17, a genuine ten-step VM replay of the checked-in four-read
   C23 `unsigned_conditional_live_input.c` produced `6a6a6a6a6a` on empty
@@ -3745,7 +3733,6 @@ evidence describe the old priority scheme, not the current phase.
   checks pass; real guest relocation witnesses remain separate evidence.
   This does not implement dynamic C state/control or arbitrary streams.
 
-
 - On 2026-11-14, the straight-line guest search was found to abandon
   each source geometry after the first complete byte count even when the
   positional/VM checker refused that candidate. Independent admission
@@ -3793,7 +3780,6 @@ evidence describe the old priority scheme, not the current phase.
   C arithmetic, control, storage, EOF or arbitrary stream synthesis has
   been implemented; P0 stays pending.
 
-
 - On 2026-11-13 a full input-local/loop/nested-branch/`continue`
   C stream first refused when its counter was renamed to `index`. The
   source-/pinned-Clang-backed induction proof now authenticates a bounded
@@ -3819,7 +3805,6 @@ evidence describe the old priority scheme, not the current phase.
   Divergent directions, oversized loops, and forged Clang comparison,
   numeric and increment evidence refuse without publication. General guest
   runtime arithmetic/control, storage, EOF and failed output remain open.
-
 
 - On 2026-11-13, a complete source-C counted loop with local state,
   `continue`, real binary I/O and `((~current) ^ current) == -1` first
@@ -3860,7 +3845,6 @@ evidence describe the old priority scheme, not the current phase.
   runtime C branching, storage/arithmetic, EOF and failed I/O remain
   unsupported, so P0 stays pending.
 
-
 - On 2026-11-13 a complete C induction/continue binary stream first
   refused a non-Boolean bitwise OR of two pure live-byte masks. The
   source-/pinned-Clang-authenticated finite truth-set proof now composes
@@ -3894,7 +3878,6 @@ evidence describe the old priority scheme, not the current phase.
   and altered Clang parents/spans/literals refuse without an artifact.
   This proves static effect equivalence, not guest runtime branches,
   dynamic arithmetic/storage, EOF or failed I/O; P0 stays pending.
-
 
 - On 2026-11-13, a complete counted/continue C program with binary input
   initially refused `if (!(current & 1))` despite both arms writing the
@@ -3935,7 +3918,6 @@ evidence describe the old priority scheme, not the current phase.
   The actual input remains unknown until runtime. Dynamic branching,
   arbitrary C arithmetic/storage and EOF are not yet implemented.
 
-
 - On 2026-11-13 a complete C input-local, three-trip induction,
   remainder/continue and nested-if program first refused the live
   `current >= 0 && current <= 255` guard at normalized projection.
@@ -3949,7 +3931,6 @@ evidence describe the old priority scheme, not the current phase.
   source evidence, and absent source refuse. General runtime C control,
   storage, arithmetic, EOF and failed output remain unimplemented;
   P0 stays pending.
-
 
 - On 2026-11-13 a complete C input-local, induction, static branch,
   `continue`, nested `if (current < 256)` and trailing byte-I/O program
@@ -3982,7 +3963,6 @@ evidence describe the old priority scheme, not the current phase.
   There is still no general guest-dependent C branching, arithmetic,
   storage, EOF or failed output; P0 remains pending.
 
-
 - On 2026-11-13 an original four-trip C induction/continue program with
   live binary input first refused a conditional whose arms differ but whose
   `current <= 255` guard is universally true for a successful byte. Strict
@@ -4007,7 +3987,6 @@ evidence describe the old priority scheme, not the current phase.
   general guest-dependent control, arithmetic, storage and EOF remain
   unsupported; P0 stays open.
 
-
 - On 2026-11-13 a full source-C counted/continue loop with a live binary
   input first rejected `putchar(current ? (current + 0) : 0)` at normalized
   lowering. A strict original-source and pinned Clang proof now recognizes
@@ -4030,7 +4009,6 @@ evidence describe the old priority scheme, not the current phase.
   Nonidentity arithmetic, hidden effects, forged Clang/source ancestry and
   missing source refuse. Runtime C-dependent branching, arithmetic, storage,
   EOF and failed output are still P0 gaps.
-
 
 - On 2026-11-13, a full induction/branch/continue C program with
   genuine binary input first refused a two-step expression
@@ -4082,7 +4060,6 @@ evidence describe the old priority scheme, not the current phase.
   forgeries are covered by regressions. EOF, failed output, runtime C control,
   arithmetic and arbitrary storage remain unimplemented; P0 stays open.
 
-
 - On 2026-11-13 a complete C source-local loop with induction,
   remainder-selected continue and nested guest input/output assigned
   the successful return of putchar(getchar()) inside a comma argument.
@@ -4097,7 +4074,6 @@ evidence describe the old priority scheme, not the current phase.
   parents/spans, missing source and SHA-adjusted operator/name
   forgeries refuse. Guest-dependent C control, arithmetic, arbitrary
   storage, EOF and failed output remain unimplemented; P0 stays open.
-
 
 - On 2026-11-13 a full C induction-branch/`continue` loop with a live
   source-local byte tried `putchar((current = getchar(), current, current));`.
@@ -4157,7 +4133,6 @@ evidence describe the old priority scheme, not the current phase.
   EOF, output failure, general storage and guest-dependent control
   remain unsupported. P0 stays pending.
 
-
 - On 2026-11-13 a complete C stream initialized a local from
   `(putchar(getchar()), getchar())`, then selected `continue` branches in a
   three-trip counted loop, and performed a final real guest I/O effect.
@@ -4212,7 +4187,6 @@ evidence describe the old priority scheme, not the current phase.
   output, dependent control, arbitrary storage and C arithmetic
   remain unsupported; P0 stays pending.
 
-
 - On 2026-11-13 an original complete C three-trip remainder-branch and
   `continue` loop assigned the successful return of
   `current = putchar(getchar());` to an existing C local, then read the
@@ -4260,7 +4234,6 @@ evidence describe the old priority scheme, not the current phase.
   Runtime C memory,
   arithmetic, EOF and dependent control remain unimplemented; P0 stays open.
 
-
 - On 2026-11-13 a whole C program with a live outer `getchar` byte,
   source-proven branch alias, four-trip induction-selected `continue`
   loop and trailing fresh guest read was first refused by the JSON
@@ -4274,7 +4247,6 @@ evidence describe the old priority scheme, not the current phase.
   forgeries refuse, as do stale values and unlowered byte arithmetic.
   This does not add dynamic C loops, general storage, arithmetic or
   EOF; P0 remains open.
-
 
 - On 2026-11-13 a full C branch/loop stream with three sequential scoped
   `getchar` declarations and a copied local first refused the second input.
@@ -4383,7 +4355,6 @@ evidence describe the old priority scheme, not the current phase.
   Dynamic guest-dependent C control, storage, arithmetic and EOF remain
   P0 blockers.
 
-
 - On 2026-11-12 a complete descending C loop with fresh `getchar`
   locals used `i % 2 == 0 ? i == 12 : i == 11` to choose nested output
   and `continue`, followed by `break` and a final guest read. Pinned Clang
@@ -4412,7 +4383,6 @@ evidence describe the old priority scheme, not the current phase.
   Six predicate shapes pass twelve binary VM oracles; nested and zero-trip
   behavior adds four more, with eleven source and eleven forged-AST refusals.
 
-
 - On 2026-11-12 a complete descending C loop starting at `12` mixed fresh
   guest `getchar` bytes, nested `putchar`, a selected `continue`, a later
   `break` and a trailing input. The pinned frontend accepted it, but the
@@ -4426,7 +4396,6 @@ evidence describe the old priority scheme, not the current phase.
   begin below 100 and execute at most sixteen proven trips; three-digit
   and noncanonical starts refuse. Guest-side dynamic
   control, general state and EOF remain open, so P0 is not retired.
-
 
 - On 2026-11-12 a complete live C byte stream starting its ascending
   induction at 2, with nested output, selected `continue`, `break` and
@@ -4480,7 +4449,6 @@ evidence describe the old priority scheme, not the current phase.
   `!=` stays unsupported because the normalized AST does not prove its
   lexical spelling. Runtime guest arithmetic and control remain pending.
 
-
 - On 2026-11-12 a complete four-trip byte stream combined new guest
   `getchar()` locals, `i && !(i == 3)` branches, nested outputs, selected
   `continue`, later `break` and trailing live input. Pinned Clang admitted
@@ -4494,7 +4462,6 @@ evidence describe the old priority scheme, not the current phase.
   forged AST mutations refuse without artifacts. Runtime C control, storage
   and EOF remain
   outside the bounded source-time proof; P0 stays pending.
-
 
 - On 2026-11-12 a full four-trip C program used `i && !(i == 3)` to
   choose nested byte outputs and `continue`, a later `break`, and final
@@ -4517,7 +4484,6 @@ evidence describe the old priority scheme, not the current phase.
   forged Clang nodes refuse without publication. Guest-dependent conditions,
   arithmetic, C storage and EOF remain unsupported; P0 stays pending.
 
-
 - On 2026-11-12 a complete four-trip C function used source-local
   `getchar()` bytes, `if (i >= 1 && i < 3)` with nested outputs and
   `continue`, a later induction-dependent `break`, and a final guest read.
@@ -4529,7 +4495,6 @@ evidence describe the old priority scheme, not the current phase.
   ten binary VM comparisons, seven unsupported C and ten forged AST refusals
   are covered. Runtime-dependent C branches, EOF and guest storage remain
   pending; this does not retire the P0.
-
 
 - On 2026-11-12 a complete four-trip C loop with fresh `getchar` input,
   `if (i == 1)` selecting nested output and `continue`, `if (i == 3)`
@@ -4631,7 +4596,6 @@ evidence describe the old priority scheme, not the current phase.
   rejection tests pass. This remains compile-time branch selection with
   runtime C conditions, loops, arithmetic, EOF and storage still open.
 
-
 - On 2026-11-12 a complete source-C byte stream with an input local,
   source-constant `if (2 == 2)`, multiline selected/skipped I/O arms and
   nested byte-return outputs initially refused normalized C admission.
@@ -4710,7 +4674,6 @@ evidence describe the old priority scheme, not the current phase.
   arithmetic, EOF and multiline blocks remain unsupported; the original
   demanding input-dependent C loop still refuses without an artifact.
 
-
 - On 2026-11-12 a full C program mixing `getchar`-captured local
   bytes, selected and skipped `if (0)` / `if (1)` output arms and direct
   guest I/O initially failed normalized AST admission. Source-verified
@@ -4762,7 +4725,6 @@ evidence describe the old priority scheme, not the current phase.
   oracle bytes in seventeen VM steps. This remains successful-byte I/O only;
   dynamic C arithmetic/control, EOF and failed output are not implemented.
 
-
 - On 2026-11-12 a source-C function with two `putchar` comma arguments,
   one returning a nested `putchar` byte and the other discarding an early
   nested write, failed JSON admission. The shared left-associative operand
@@ -4772,7 +4734,6 @@ evidence describe the old priority scheme, not the current phase.
   in nine steps; nine unsupported C shapes, sixteen forged Clang nodes
   and a seventeen-operand overflow refuse target publication. C EOF,
   failed I/O, arithmetic and dynamic guest control remain open.
-
 
 - On 2026-11-12 a complete source-C function combining a live input local,
   nested `putchar` returns and an interleaved standalone mixed comma
@@ -4785,7 +4746,6 @@ evidence describe the old priority scheme, not the current phase.
   and 17 adversarial Clang metadata mutations pass; 17 operands refuse.
   Only successful byte I/O and an exact straight-line grammar are admitted;
   guest C control, arithmetic, EOF and failed output remain open.
-
 
 - On 2026-11-12 a complete C source interleaving nested `putchar`
   returns, standalone `getchar(), getchar(), getchar();` and a nested comma
@@ -4871,7 +4831,6 @@ evidence describe the old priority scheme, not the current phase.
   write and disallows writes ahead of active code. The original twelve-byte
   unmasked stream and dynamic guest C execution remain unsupported.
 
-
 - On 2026-11-11 a full twelve-trip Fibonacci C loop used a conditional
   `continue` after the odd `putchar`, leaving the even `putchar` as its next
   lexical statement. Pinned Clang admitted this complete source but the
@@ -4896,7 +4855,6 @@ evidence describe the old priority scheme, not the current phase.
   nodes refuse publication, including a corrected branch end-column gap.
   Dynamic guest C loops and the original
   unmasked Fibonacci byte layout remain unsupported; P0 stays open.
-
 
 - On 2026-11-11, a full twelve-trip unsigned Fibonacci C program
   selected `break` on odd terms before its `do`/`while` ternary condition,
@@ -4977,7 +4935,6 @@ evidence describe the old priority scheme, not the current phase.
   exposed and motivated exact byte/line/column checks. Dynamic guest C
   branching and unmasked Fibonacci layout remain unsupported; P0 stays open.
 
-
 - On 2026-11-11 the complete twelve-trip unsigned Fibonacci C recurrence
   moved its division guard from a ternary into a source-proven `&&`
   predicate; the pinned C frontend accepted the source but the JSON
@@ -5015,7 +4972,6 @@ evidence describe the old priority scheme, not the current phase.
   byte/column brace-span checks close a discovered authenticity gap.
   The original unmasked stream and dynamic C branching remain open.
 
-
 - On 2026-11-11 a complete descending unsigned Fibonacci source
   used `for (unsigned i = 12U; i; --i)`. The pinned C frontend accepted
   it but the JSON adapter refused its scalar induction guard. A source-
@@ -5037,7 +4993,6 @@ evidence describe the old priority scheme, not the current phase.
   guest witness. Backward or rewritten operand revisits, expanded memory,
   and other code-jump layouts remain unsearched; no new C compiler
   capability is claimed and P0 stays open.
-
 
 - On 2026-11-11 the verified scratch-written relocation guest was
   extended with a finite state-space negative experiment for the original
@@ -5105,7 +5060,6 @@ evidence describe the old priority scheme, not the current phase.
   chosen conditional arms; guest output and 47 steps also match the oracle.
   Unmasked Fibonacci layout and dynamic guest control remain unsupported.
 
-
 - On 2026-11-11 a second complete Fibonacci C variant moved its only
   guest I/O into the two-level nested switch arms, after each of four
   different local mask assignments. Pinned Clang accepted the complete
@@ -5171,7 +5125,6 @@ evidence describe the old priority scheme, not the current phase.
   This is finite source projection; P0 guest dynamic control and unmasked
   output layout remain unsupported.
 
-
 - On 2026-11-11 a complete C Fibonacci recurrence placed an unbraced
   `do/while` directly inside `while`, toggling inner phase and decrementing
   the outer bound during every inner trip. Pinned Clang accepted the source,
@@ -5184,7 +5137,6 @@ evidence describe the old priority scheme, not the current phase.
   a closing-column forgery discovered during verification is now rejected.
   General dynamic guest loops and unmasked Fibonacci layout remain P0 work.
 
-
 - On 2026-11-11 a full Fibonacci C program nested an unbraced
   `for` directly in a source-state `while`, updating the outer
   termination variable during each inner trip. Pinned Clang accepted
@@ -5196,7 +5148,6 @@ evidence describe the old priority scheme, not the current phase.
   in 47 steps with EOF/binary input. Six unsupported C variants and
   eight forged ASTs reject. Unmasked guest layout and general runtime
   C control remain unsupported; P0 stays open.
-
 
 - On 2026-11-11 the complete Fibonacci C source added a third
   active `while/do` loop body, nested within two `while` bodies and a
@@ -5309,7 +5260,6 @@ evidence describe the old priority scheme, not the current phase.
   publication. This is bounded compile-time C replay; the original
   unmasked Fibonacci stream still refuses at layout, so P0 remains open.
 
-
 - On 2026-11-11 a complete masked Fibonacci source with an unsigned local
   `stride` initially refused its `i += stride` induction in the normalized
   JSON adapter. A checked pure source subtree is now re-evaluated after
@@ -5321,7 +5271,6 @@ evidence describe the old priority scheme, not the current phase.
   seven unsupported C sources and eight forged ASTs refuse without guest
   publication.
   This is finite compile-time C replay; general P0 remains open.
-
 
 - On 2026-11-11 a complete twelve-trip masked Fibonacci C source first
   refused a `for` bound read from a previously initialized unsigned local.
@@ -5528,7 +5477,6 @@ evidence describe the old priority scheme, not the current phase.
   forged AST cases fail closed. Dynamic guest nesting and the original
   unmasked guest stream remain unsupported, so P0 stays open.
 
-
 - On 2026-11-10 the complete twelve-output masked Fibonacci C source
   first refused when a `do/while` directly contained an unbraced `if/else`
   with local declarations, selected output and state transfers. The bounded
@@ -5540,7 +5488,6 @@ evidence describe the old priority scheme, not the current phase.
   five forged AST mutations refuse before publication. This is finite C
   state replay; the original unmasked guest layout and dynamic C execution
   remain P0 work.
-
 
 - On 2026-11-10 two whole twelve-step masked Fibonacci C sources first
   failed when a bounded `for` or `while` directly contained an unbraced
@@ -5788,7 +5735,6 @@ evidence describe the old priority scheme, not the current phase.
   direct out-of-byte guest output reject without publication. The original
   unmasked twelve-byte trace still refuses at layout; runtime C state and
   general guest output synthesis remain missing, so P0 is still pending.
-
 
 - On 2026-11-10 the complete twelve-output masked Fibonacci C recurrence
   initially rejected ordinary `% 256U` and a `+ 65536U` intermediate without
@@ -6497,7 +6443,6 @@ evidence describe the old priority scheme, not the current phase.
   is compile-time state replay, not dynamic guest control flow. The original
   twelve-byte Fibonacci and general byte-stream layout P0 remain open.
 
-
 - A complete two-trip C `while` recurrence with nested `if` statements
   in both outer arms originally failed at the JSON adapter. The bounded
   walker now checks source-backed inner branch predicates, local writes
@@ -6585,7 +6530,6 @@ evidence describe the old priority scheme, not the current phase.
   guest still reconstructs under independent positional/VM verification.
   The original twelve-output Fibonacci C still fails closed at layout,
   and P0 remains pending.
-
 
 - A red-first search test found a distinct delayed-reachability loss:
   accumulator words 3, 259, 515 emit the same current low byte, but
@@ -7081,7 +7025,6 @@ evidence describe the old priority scheme, not the current phase.
   `ternary-machine-lowering.mdc` task, with guest control-flow realization
   in `malbolge-layout-and-encoding-backend.mdc`. Expanding the induction
   whitelist or choosing an arm on the host would be unsound. P0 remains open.
-
 
 2026-11-17 continuation: Added source-authenticated composition of one
 signed `getchar` initializer and a checked unsigned local `+=` before a
@@ -8310,7 +8253,6 @@ startup reduction. No staging, commit or push.
 Configured stable Rust 1.97.1 is below the workspace MSRV 1.98.1;
 product-toolchain workspace check also expires during compilation.
 
-
 2026-11-28 continuation: A second test-only arithmetic rewrite of the
 actual first-pass physical source permits two exact operations on one
 or two words, with an optional idempotent load and intermediate-word
@@ -8340,7 +8282,6 @@ retry expires without a complete receipt; Jig doctor is degraded and
 check/validate again expire at planned evidence with the verified
 Latexmk 4.88/ChkTeX 1.7.10 pair. Full validation remains blocked;
 no staging, commit or push. Preserve the working tree for continuation.
-
 
 2026-11-28 continuation: The four remaining observed fixture scopes
 (94 Clippy findings: code-image trace 65, literal pair 13, and 42-/46-byte
@@ -8394,7 +8335,6 @@ Clippy and the frozen partial-cycle release suite pass. Jig doctor is
 degraded and check/validate again time out at planned evidence.
 No full gate receipt, staging, commit, or push.
 
-
 2026-11-28 continuation: A bounded third physical arithmetic pass
 over the partial-cycle incumbent saves 47 steps per initial state
 (110,886/110,914 startup). All four frozen partial-parity tests pass
@@ -8409,7 +8349,6 @@ launcher now selects its pinned nightly Cargo/rustc and isolates its
 build/target caches; 754 bootstrap tests, direct stable workspace
 check and pinned nightly workspace Clippy pass. No gate policy or
 production admission change. Full Jig check remains incomplete.
-
 
 Final targeted checks: 754 project bootstrap tests, three whole-C
 explicit-refusal controls, and the signed-getchar-local,
@@ -8505,7 +8444,6 @@ release regressions and scoped Clippy. No complete global receipt.
 Final whole-C explicit-refusal controls pass (three tests); the
 bounded Jig retry expires at planned evidence (124).
 
-
 2026-11-28 continuation: A test-only live-accumulator scratch fold
 probe saves 168 steps in state zero (107,601 to 107,433; 196 to 201
 replacements). A focused synthetic positive and negative control
@@ -8534,7 +8472,6 @@ Final additional validation: all 19 native process-host tests pass,
 including real POSIX worker execution. Restored scoped EOF Clippy,
 final eleven-file pinned format, tracked whitespace and exact
 scratch-source restoration checks pass.
-
 
 2026-11-28 continuation: Prioritize inherited validation maintenance.
 The retained 107,294/107,279 startup and unchanged 100,000-step limit
@@ -8591,3 +8528,675 @@ Jig check and validate expire at planned evidence (124). No complete
 global receipt, staging, commit or push.
 Final native selections pass 13 additional methods; one selected
 integer-to-byte conversion method expires (124), without a result.
+
+2026-11-29 continuation: The bounded three-fold scratch-transfer probe
+selects five longest runs and 16 directly readable candidates per ranked
+fold. The original hypothesis (542 runs, 197 replacements, 107,088 steps)
+failed. The actual state-zero census is 542 runs, 196 replacements and
+107,600 steps, one fewer than the two-fold stage but 306 more than the
+retained read-only successor. The explicit non-adoption regression now
+reproduces that negative census and passes the planned-word, prior-route,
+register, six-stream and full-byte source-route controls (160.52 seconds
+in the test log; the wrapper timed out). State 193 is unverified for this
+variant. The retained 107,294/107,279 startup, publication predicate and
+100,000-step ceiling are unchanged. All three whole-C pipeline controls
+pass by explicit prelink refusal. P2 remains open.
+
+2026-11-29 continuation: Genuine pinned-Clang normalized scalar C with
+multiline block comments before trusted header includes now passes the
+source preflight. The scanner tracks logical directive starts, retaining
+rejection of preceding same-logical-line semicolons, block splices, and
+untrusted directives. Red/green unit reproduction, two normative guest
+byte-0x41 variants (including CRLF), 259 adapter library tests, two
+comment-trivia methods, three whole-C explicit-refusal controls, and
+strict pinned adapter Clippy pass. No P2 publication or cap change.
+
+Final validation: all 15 provenance methods pass across bounded
+shards; scoped pinned Ruff, formatting, Basedpyright, and locked
+all-feature workspace checking pass. Both bounded Jig gates expire
+at planned evidence (124) with verified external LaTeX tools. The
+Git reservation is acquired for inspection and released. No complete
+repository receipt, staging, commit, or push; P2 remains open.
+Three adjacent signed-local and guarded-third-read methods pass.
+Seven guarded-C23-EOF and signed-second-echo methods also pass.
+
+2026-11-29 continuation: Three real pinned-Clang scalar programs with
+multiline block comments inside a trusted include directive normalized
+but refused source-backed projection. Directive parsing now consumes
+complete block comments across physical newlines and requires a real
+terminator outside the comments. The header allowlist, extra-token,
+semicolon and splice negatives remain intact. All three variants emit
+0x41 in the normative VM, and all 259 adapter library tests and all 16
+provenance integration methods pass across bounded shards. Strict
+scoped pinned Clippy, Rust formatting, Ruff and Basedpyright pass.
+All three whole-C controls pass by prelink refusal; no checksum
+publication or budget change. The longer Jig check invocation timed
+out at the tool interface without a complete global receipt.
+
+Follow-up: the directive parser reproduces all 42 retained corpus
+capsules byte-for-byte; all 42 normative VM/unused-input replays,
+digests, relayout, 12 static-loop methods and both configured stable
+and product locked all-feature workspace checks pass.
+
+2026-11-29 continuation: Two real terminal line comments ending in
+backslash or backslash-space without a newline normalized with pinned
+Clang but refused projection. The complete translation-unit tail now
+accepts those comments while internal and directive trivia retain
+existing boundary rules. Both variants emit 0x41 on the normative VM.
+All 259 adapter tests, three comment-trivia methods, three checksum
+refusal controls and strict scoped lint/format/type checks pass. Global
+Ruff reported 2,470 findings before this final edit; no complete Jig
+receipt or publication. P2 remains open.
+
+Nine further scalar-provenance methods pass on the final rebuild
+(twelve provenance methods in the final selection).
+
+2026-11-29 continuation: A separate test-only chained materialization
+initializer reuses a committed accumulator for a compatible pending
+word instead of resynthesizing scratch. State zero passes raw planned
+words, ranked inventory, exact registers, all observed route-memory
+checks, frozen streams and full-byte source-route replay. Startup is
+133,246 raw; 110,899/110,314/110,264 across three semantic passes;
+107,470 after 197 of 536 scratch runs are replaced; and 107,163 after
+66 read-only replacements (50 equivalent accumulators). This saves
+131 steps over state zero's retained 107,294 witness but still exceeds
+the 100,000-step ceiling before execution. State 193 is unmeasured;
+no production adoption, P2 completion, or cap change. The release
+measurement passes (217.36 s), 259 adapter tests, three whole-C
+explicit-refusal controls and pinned strict guest Clippy pass. No
+complete repository gate receipt, staging, commit, or push.
+The final frozen-census release build passes; the second replay expires
+at the remaining-window bound (124). Three comment-trivia integration
+methods, configured scoped Ruff, formatting and diff checks pass.
+
+2026-11-29 continuation: The final frozen state-zero chained regression
+passes (209.18 s). The retained state-193 witness also passes (172.22 s).
+A bounded state-193 chained discovery completes physical replay and
+reports 133,268 raw, 110,888/110,303/110,253 semantic, 107,470 scratch
+(537 runs, 197 replacements), and 107,161 read-only (67 replacements,
+51 equivalent). Its deliberate reporting error exits 101 (212.56 s);
+these exact counts are frozen in a separate regression. Both chained
+witnesses still exceed the unchanged 100,000-step ceiling. The adapter
+259 library tests, three comment methods, three explicit whole-C
+refusals, scoped Ruff/format/type checks and strict guest Clippy pass.
+Two concrete Jig parser blockers are repaired without semantic changes:
+inline Cargo workspace dependency tables preserve byte-identical locked
+metadata, and the sole inline empty TODO dependency list becomes the
+canonical empty block-list field. No complete global receipt yet.
+
+Final validation: both frozen chained regressions pass (215.11 s), as
+do the triple non-adoption replay (164.23 s), read-only mutation
+rejection, all 16 provenance methods (170.90 s), 12 normalized
+static-loop tests and three adjacent publication methods. Pinned
+format checking and byte-identical locked Cargo metadata pass. Final
+Jig check reaches planned evidence and expires (124, 550 s bound).
+No complete global receipt, staging, commit, or push. P2 remains open.
+Final strict pinned adapter Clippy and locked all-feature workspace
+checking also pass.
+
+2026-11-29 continuation: An expanded read-only route discovery unions the
+observed domain with the fixed inclusive 7,174,416 through 7,176,900
+window (2,485 cells), keeping the 4,096-node per-store bound. The chained
+state-zero candidate reaches 107,160 steps and 69 replacements (50
+equivalent accumulators), compared with 107,163 and 66 (50 equivalent).
+All independent physical and stream checks finish before the deliberate
+census diagnostic (exit 101, 218.32 s). A three-step gain does not justify
+adopting the larger domain. Experimental Rust changes are removed;
+state 193 remains unmeasured for this variant. P2 remains open with the
+same publication ceiling. Three whole-C refusal controls pass again;
+Ruff reports 1,729 global findings and Basedpyright expires at 100 s.
+
+2026-11-29 continuation: Compound-C acceptance-test Ruff diagnostics
+fall by 37; seven fixture generators produce 37 byte-identical source
+variants against HEAD. Six stale negative cases reproduce on the HEAD
+test definitions, but the current bounded grammar admits them. Native
+C23 -O0/-O2 UBSan and source-checked guests agree on all twelve bytes
+in 47 guest steps under both empty and binary stdin. The exact six are
+retained as a positive regression. Six corrected refusal methods pass,
+including fourth-active-loop and fifth-switch-effect controls. Four
+other refusal methods and three affected guest methods pass. Scoped
+Ruff and formatting pass; global Ruff still reports 1,692 findings.
+No production grammar, P2 admission or publication cap changes.
+Five further switch guest methods pass across a bounded run and retry.
+All six moved fixtures are byte-identical to the former negative sources.
+The pinned Jig check expires at planned evidence (300 s, exit 124).
+No complete global receipt, stage, commit or push; P2 remains open.
+
+2026-11-29 continuation: Bounded state-zero reuse of up to 16 already
+committed operands per initial store compares shorter preserving,
+constant and reversible-fold sequences. The full independent replay
+reproduces 133,246 raw and 107,163 final steps (225.25 s, deliberate
+census diagnostic exit 101). No improvement; state 193 unmeasured.
+The experimental code is removed and the inherited chained files are
+restored byte-for-byte. Three whole-C explicit-refusal controls pass;
+no change to production admission or the 100,000-step cap. Six adjacent
+Python test modules remove 18 Ruff findings; 32 focused tests pass.
+Repository-tool and EOF fixture type checks pass after replacing
+implicit string concatenation; 21 evaluable write templates match HEAD
+at representative bindings. Global Ruff remains failing (1,662).
+Final repository-tool and EOF rerun passes 18 methods; all 14 whole-C
+refusal and source-publication controls and three skipped-ternary methods
+pass. Six scoped Ruff/format checks pass; all 20 remaining scoped type
+diagnostic lines are unchanged from HEAD. Exact pinned Rust formatting
+passes. Pinned Jig doctor passes; check and validate expire at planned
+evidence (280 and 205 s, exit 124). No complete gate, commit or push.
+Final locked all-feature workspace checking passes.
+
+2026-11-29 continuation: The closed source type-spelling table now
+authenticates the pinned C32 signed/unsigned long specifiers while
+refusing opposite signedness, long long and unsupported qualifiers.
+Two separate-declaration scalar variants emit 41 in 31 guest steps.
+The complete unsigned-long masked Fibonacci variant emits
+02191f08170f020d03101303 in 47 guest steps; native C23 -O0/-O2 UBSan
+agrees. Both new end-to-end regressions pass, including a wide-local
+refusal. Explicit long casts, signed locals and shared-prefix long
+multi-declarations remain outside the tested lowering. All 260 adapter
+unit tests and strict pinned adapter Clippy pass. Driver, real and
+four focused native methods pass (26 methods). Skipped-ternary type
+checking and three tests pass. Explicitly discarding 239 ignored
+compound-test writes preserves the remaining AST and removes that
+diagnostic class; 444 compound-test findings remain. Three focused
+compound methods and 14 checksum refusal/source-publication controls
+pass. No change to P2's dynamic runtime admission or 100,000-step cap.
+Locked all-feature workspace checking, modified Python Ruff/format
+and all 260 adapter tests pass. Five source-trivia methods pass
+across a bounded run and retry. Global Ruff remains at 1,662;
+Jig check with the verified external tool pair reaches planned
+evidence but expires at 185 s (124). No complete gate or push.
+
+2026-11-29 continuation: A bounded successor-degree chain order
+considers eight fallback entries within eight heuristic patch-cost
+units of the original first entry. Physical state-zero replay reaches
+107,288 startup steps (133,394 raw), 125 worse than the retained
+107,163 witness. All independent checks finish before the deliberate
+frozen-census mismatch (212.80 s, exit 101). Experimental Rust bytes
+are restored; state 193 is unmeasured for this alternative. The
+100,000-step ceiling, production initializer and whole-C refusal
+remain unchanged. All three checksum acceptance controls pass.
+Compound-C strict type findings fall from 444 to zero with test-only
+fixture composition, typed mutable wire access and oracle annotations;
+145 fixture expressions reverse to their original AST in that stage.
+Two stale unary-step negatives reproduce in the original test file.
+Native C23 -O0/-O2 UBSan and normative VM confirm defined unsigned
+wrap and legal unary-token whitespace (32 and 47 guest steps). Exact
+sources are retained as positive regressions; non-progressing and
+live-input steps plus forged ASTs refuse. The corrected and new positive
+methods, 27 other affected AST/normalization methods and eight further
+compound guest/refusal methods pass. Scoped Ruff, format and type
+checks pass; global Ruff remains failing at 1,662 findings.
+Final locked all-feature workspace and diff checks pass. Pinned Jig
+check reaches planned evidence but expires at 95 s (124). No complete
+gate, staging, commit or push; P2 remains open.
+
+2026-11-29 continuation: The final-target accumulator reuse experiment
+passes state-zero replay at the unchanged 107,163 steps (217.83 s).
+The experimental Rust bytes are restored; state 193 is unmeasured.
+Whole-C checksum still refuses, while guarded third-read guest/native
+parity passes. Signed-input induction tests compare independent full
+and exhausted byte oracles with pinned C23 -O0/-O2 UBSan before an
+exact no-artifact refusal or actual guest parity. The truth/audit,
+static and adjacent compound/negated/modular/ternary suites pass
+11, 15 and 19 methods respectively; 25 previously failing adjacent
+subcases are explicit refusals, not newly published guest programs.
+Descending-loop refusal expectations remain open. Frontend selection
+passes 50 tests; Linux build passes 60, retaining five private-access
+type diagnostics. Scoped induction Ruff and type checks pass.
+Global Ruff remains failing; Jig check reaches planned evidence and
+expires at 110 s (124). No complete gate, staging, commit or push.
+The 100,000-step publication ceiling and active P2 status are unchanged.
+
+2026-11-29 continuation: A complete bounded short-circuit Fibonacci
+variant with unsigned identity casts around division and remainder
+reproduces an unsupported frontend refusal. Pinned C23 -O0/-O2 UBSan
+and the independent oracle agree. Source-authenticated skipped casts
+now validate the same unsigned 32-bit shape as selected casts without
+evaluating skipped undefined arithmetic or trusting constant metadata.
+The original variant emits 021905080d15020d19100919 in 43 guest steps;
+both predicate orientations agree on empty and binary stdin. Selected
+undefined arithmetic, effects, wider casts, forged metadata and absent
+source provenance refuse without artifacts. All six skipped-ternary
+integration methods, 260 serial adapter library tests and strict scoped
+adapter Clippy pass. Five inherited parallel transport test failures
+are not claimed fixed by the serial rerun. This is bounded static-flow
+support only; dynamic checksum publication and the ceiling are unchanged.
+The test-only live-scratch fallback compares the original pending entry
+and seven ranked candidates by complete emitted store cost. Independent
+state-zero replay reaches 135,127 raw and 108,598 final steps (1,435
+worse than 107,163); the expected-census mismatch follows the completed
+physical and stream checks (232.06 s). The experimental source is
+restored byte-for-byte and duplicate terminal retries are stopped.
+State 193 is unmeasured for this variant. The three whole-C explicit
+refusal controls pass; the production initializer and cap are unchanged.
+Three inherited identity-cast and seven descending-loop methods pass
+on the final adapter. Public-entry Linux build receipt tests replace
+five private accesses; all 60 pass, with zero scoped type diagnostics
+and configured Ruff/format checks. Global Ruff has 1,648 findings.
+Pinned Jig doctor returns zero with degraded status; check reaches
+planned evidence and expires (80 s, receipt 124). No complete global
+receipt, staging, commit or push; P2 remains open.
+Final restored release test target builds; no new full replay is claimed.
+Locked all-feature workspace, pinned Rust formatting and diff checks pass.
+
+2026-11-29 continuation: A complete short-circuit Fibonacci program with
+an explicit unsigned conversion of its ternary predicate reproduces a
+frontend refusal. The closed source-authenticated constant-flow proof now
+accepts conversions of proven i32 Boolean subtrees to u32, preserving
+implicit identical-span admission and checking explicit source prefixes.
+Skipped casts verify pure Boolean structure without executing undefined
+arithmetic. Four variants (two cast locations and both predicate
+orientations) match independent recurrence, native C23 -O0/-O2 UBSan and
+normative VM on empty and binary stdin. Both original-orientation variants
+emit 021905080d15020d19100919 in 43 guest steps. Arbitrary signed operands,
+wide conversions, selected UB, hidden I/O, forged metadata and absent
+source refuse. All nine skipped-ternary and three whole-C refusal methods,
+260 serial adapter library tests, strict adapter Clippy and scoped Ruff,
+format and Basedpyright pass. P2 dynamic publication and the 100,000-step
+ceiling remain unchanged.
+
+2026-11-29 continuation: A test-only current-A mask extension reaches
+107,012 startup steps at state zero (133,246 raw; 107,308 scratch),
+151 fewer than the retained 107,163 after complete independent replay
+and the frozen-census mismatch (216.02 s). It remains 7,012 over cap
+before execution headroom; state 193 is unmeasured. Original scratch
+source restored byte-for-byte, restored release target builds and
+negative read-only control passes. No baseline or cap change.
+Six nested static-block direct signed echoes reproduce wrong EOF 0x6a
+versus C23 0xff. Public refusal now includes if-statement ancestry,
+conservatively including unselected arms. Six exact native/independent
+EOF regressions require typed refusal without artifacts. Three finite
+loop suites, static branch and scoped comma tests reconcile prior
+unconditional success with explicit EOF refusal or native/VM parity,
+without dropping successful-input byte/step checks. Thirteen loop/EOF,
+thirty branch/comma, one six-case dedicated regression, seven guarded
+third-read/direct EOF methods, 260 serial adapter tests, strict scoped
+Clippy and locked all-feature workspace check pass. Scoped Ruff/format
+pass for 14 files; global Ruff 1,633 (15 fewer). Other successful-byte
+shapes remain to be audited. P2 dynamic publication remains blocked.
+Pinned Jig check reaches planned evidence and expires (124). No complete
+repository gate; preserve the working tree without staging or publishing.
+
+2026-11-29 continuation: A 48-source bounded corpus audit reproduces
+nested_return_reassignment publishing 6a6a rather than native C23 ffff
+at EOF. Seven real multiline direct signed-output return/initializer/
+assignment variants and three signed comma-initialized local/alias
+variants reproduce wrong EOF output. General bounded containing
+ancestry now refuses direct signed output independently of outer
+statement kind and recognizes signed input inside local initializers;
+existing alias propagation and source-locked specializations remain.
+Unused comma initialization still executes two reads and halts in
+three steps. Ten exact source regressions, native C23 -O0/-O2 UBSan
+and independent byte oracles cover the reproduced shapes; adjacent
+successful-byte-only tests retain guest success-path byte/step checks
+while requiring native parity or explicit typed refusal/no artifact.
+40 focused, 42 adjacent comma, 19 bilateral/decimal/early-return/
+inclusive-loop methods and 260 serial adapter unit tests pass. Scoped
+Ruff, Basedpyright, strict adapter Clippy, Rust formatting and locked
+all-feature workspace checks pass. Global Ruff remains failing (1,632);
+Jig doctor degraded; initial host Latexmk 4.89 drift is resolved by
+selecting verified 4.88 and ChkTeX 1.7.10, but pinned Jig check expires
+during planned evidence (124). No complete global gate, staging or
+publication. P2 remains open; the 100,000-step ceiling is unchanged.
+Wider 76-of-92 pipeline sweep: 65 modules pass after the four reconciled
+modules are rerun. Seven still require source/native reconciliation of
+unconditional publication assertions: multi-scoped input, multiline
+static, nested assignment chain/output, scoped branch byte alias,
+selected branch local rebind, stale local input reassignment. Four
+bounded module timeouts (compound, lazy logical, nested skipped
+arithmetic, skipped ternary logical); 16 modules not swept. No full
+integration success is claimed.
+
+2026-11-29 continuation: Four complete Fibonacci variants with explicit
+signed int/long casts of Boolean predicates reproduce frontend refusals.
+The source-authenticated bounded proof now admits only same-width signed
+Boolean identities, including structurally checked skipped operands;
+grouped Boolean nodes must match the child type. Eight cast/location/
+predicate variants agree with independent recurrence, native C23 -O0/-O2
+UBSan and normative guest; the four original-orientation variants emit
+021905080d15020d19100919 in 43 steps. Arbitrary signed conversions,
+selected undefined arithmetic, hidden effects, missing source and forged
+metadata refuse without artifacts. Twelve skipped-ternary methods, 260
+serial adapter tests, strict scoped Clippy, scoped Ruff and Basedpyright,
+and locked all-feature workspace checks pass. Dynamic checksum and the
+100,000-step publication ceiling remain unchanged.
+Twelve previously failing pipeline suites now compare independent native
+and full/exhausted-input byte oracles before explicit refusal or real
+VM parity, retaining previous guest step assertions and negative
+controls. All 71 methods pass; 276 strict scoped type diagnostics are
+cleared. All 92 pipeline modules have been attempted; 91 pass across the
+sweep and longer retries, with the 275-method compound module still
+without a full receipt. Fourteen additional signed input assignment and
+narrowing probes refuse publication; no new incorrect guest output was
+reproduced. Global Ruff remains failing (1,631 findings). No complete
+repository gate, staging, commit or push is claimed.
+Six focused compound logical/conditional methods pass after reconciling
+one obsolete unsigned Boolean ternary-arm refusal with independent
+native/guest parity and a distinct arbitrary signed conversion negative.
+The other 269 compound methods remain without a complete current
+receipt. Global Ruff stays at 1,631, with no new diagnostic from this
+repair. Pinned Jig check reaches planned evidence and expires (124).
+
+2026-11-29 continuation: The seven-output selected-break recurrence
+exposed the exact legacy typed bridge. Local-flow traces of seven through
+eleven effects now use a separate bounded static stream mode, preserving
+historical exact witnesses and using the existing initial-jump scratch
+search for other traces. Independent typed/ternary SSA admission, decoded
+scratch geometry, distinct past-source writes and normative VM replay
+remain mandatory. Five native C23 -O0/-O2 UBSan and guest parity variants
+execute in 26/31/35/40/43 steps; 12-output continue and trailing-effect
+negative controls pass. Nested do/while and three no-else variants are
+reconciled with native/guest evidence; genuine negatives remain.
+Of 32 individually bounded compound methods, 25 initially passed, three
+failures pass after correction, and four time out. Two added positive
+methods and the historical seven-output suite pass. Scoped Ruff,
+Basedpyright, binary nightly Clippy, locked builds, pinned Rust formatting
+and the release scratch regression pass; all-target Clippy incomplete.
+Global Ruff remains at 1,631 and pinned Jig expires during planned
+evidence (124). No complete publication gate. P2 remains open without
+changing the 100,000-step ceiling or enabling dynamic checksum output.
+
+A longer retry resolves one of the four compound timeouts: an outer
+while with a nested counter loop now joins the independently native/VM
+verified outer do/while control. Both focused methods pass; three of
+the original 32 swept methods remain timed out.
+
+2026-11-29 continuation: The bounded local-flow proof now admits
+source-authenticated explicit u32 casts of exact nonnegative i32 literal
+leaves, retaining the identical-span rule without source. Four full
+short-circuit recurrence variants pass independent native C23 -O0/-O2
+UBSan and actual guest checks (43/43/43/47 steps); absent source and
+five forged cast metadata variants refuse. A 52-method compound sweep
+(indices 102 through 153) initially passes 45, exposes three obsolete
+refusals and four timeouts. Three timeouts pass on retry and the fourth
+reveals another obsolete refusal. All 52 pass after reconciling four
+assertions with exact native/guest output; genuine negatives remain.
+A preceding nested unbraced assignment is also checked at two and four
+trips. All 260 adapter library tests, 17 local/whitespace integration
+tests, strict scoped Clippy, locked all-feature workspace check and
+scoped Ruff/Basedpyright pass; the broader adapter integration command
+times out. The three frozen dynamic checksum tests confirm explicit
+refusal, not executable guest success. No change to the 100,000-step
+cap or retained 107,163/107,161-step startup census.
+
+The next twelve compound methods yield eight passing receipts after
+one native/guest-verified shift correction; four remain timed out after
+a 40-second retry. Combined indices 102 through 165: 60 of 64 pass.
+Global Ruff remains at 1,631; Jig doctor degraded and pinned-tool
+check expires during planned evidence (124). No complete global gate,
+staging, commit, push, or change to the publication ceiling.
+
+2026-11-29 continuation: Source-authenticated direct unbraced loop
+exits followed by a braced multiline else now compile; both complete
+nested Fibonacci sources match independent native C23 -O0/-O2 UBSan and
+real guest output 02191f08170f020d03101303 (47 steps). JSON-only,
+forged source metadata and missing-semicolon witnesses refuse. A
+second proof repair requires original source for OR in a bounded for
+guard: the genuine eleven-trip mutable-stride OR emits
+02191f08170f020d031013 (43 steps), while the forged AND-to-OR metadata
+refuses with and without source. Eight obsolete compound refusal
+methods are reconciled with exact native/guest positive oracles and
+retained genuine negatives. Of 111 frozen indices 166 through 276,
+110 pass after correction/retry; index 247 (original four-byte prefix
+refusal) remains timed out. The prior four timeouts now pass, bringing
+indices 102 through 276 to 174/175 passing receipts across bounded
+runs. Scoped Ruff, formatting and Basedpyright pass. P2 remains open;
+no dynamic checksum admission or step-ceiling change.
+Final scoped strict adapter Clippy, build, Rustfmt, direct-exit pair
+and three checksum refusal tests pass. Global Ruff remains at 1,631;
+workspace check and pinned-path Jig check time out. System Latexmk
+4.89 also fails the version pin. No global gate or Git publication.
+
+2026-11-29 continuation: The last incomplete compound index 247
+reproduces the 180-second inner compiler timeout. The existing verified
+quad source-revisit witness now precedes the broad state-space search,
+after the compact terminal geometry and historical exact T=4> witness.
+The original four-trip Fibonacci source compiles in about ten seconds,
+emitting 02595f08 in 93 guest steps with independent recurrence and
+native C23 -O0/-O2 UBSan parity. Selected zero division still refuses.
+The replacement positive/negative test completes the 175/175 bounded
+receipts for frozen indices 102 through 276. Four neighboring compound
+methods, eight release bridge tests and historical literal/raw/capsule
+controls pass, with scoped pinned Rustfmt, strict layout Clippy, Ruff
+and Basedpyright. No general dynamic execution or step-cap change.
+The full legacy quad module also passes after reconciling T=4? with
+independent native/guest parity (21 steps); the four remaining negative
+controls are retained. The three frozen dynamic checksum refusal tests
+pass. Global Ruff remains at 1,631, and pinned Jig check again lacks a
+complete receipt. No publication or dynamic checksum success is claimed.
+Final locked all-feature workspace check and broader release bridge
+suites pass (19 revisit, 13 budget, seven preview, 38 alternate-terminal
+with one existing ignore). The rebuilt state-zero physical census passes
+at 107,163 startup steps; state 193 is not rerun in this window. Global
+strict all-target Clippy expires (124). No change to the fixed cap.
+All 260 adapter library tests, 23 repeated-relocation bridge tests, and
+original two-, three-, and four-output prefix controls pass on final
+binaries. Preserve the unstaged tree pending complete validation.
+
+2026-11-29 continuation: All first 102 frozen compound indices now have
+passing bounded-run receipts; 20 distinct methods pass in this window.
+Native C23 -O0/-O2 UBSan and normative guest controls reconcile three
+stale refusal methods: defined right shift (33, 13 steps), stride two
+(02191f08170f, 97 steps), and chained OR precedence (11 and 9 output
+bytes, 43 and 35 steps). Genuine source and AST refusals remain. The
+previous 175/175 receipts cover indices 102 through 276; this is not a
+single complete module run. Scoped Ruff and strict Basedpyright pass.
+All three frozen dynamic checksum refusal controls pass; the 100,000
+startup/guest-step publication ceiling and P2 blocker remain unchanged.
+
+Final adjacent rerun exposes index 85 explicit-cast stale refusal;
+standalone native/guest parity passes (47 steps), but test repair
+remains open. Global Ruff 1,559; pinned Jig check exit 124.
+
+2026-11-29 continuation: Frozen compound index 85's explicit
+`(unsigned)1` source now has independent recurrence, native C23
+-O0/-O2 UBSan and normative VM parity (02191f08170f020d03101303,
+47 steps). The five original genuine source and eight forged-AST
+refusals still pass. Two adjacent explicit-cast methods, three whole-C
+checksum refusal controls, scoped Ruff, formatting and Basedpyright
+pass. No compiler admission change.
+
+Two bounded state-zero late-target schedules protect committed reset
+cells and only chain proven virgin or normalized stores. Window-32
+(22 reordered stores) and all-pending route ranking (34) complete
+independent physical and stream checks before the frozen census
+mismatch, reaching 107,001 and 107,144 startup steps respectively.
+The retained 107,163 witness remains unchanged: a best-case 162-step
+saving does not close the fixed 100,000-step ceiling. Both candidates
+are discarded, source restored byte-for-byte; state 193 is unmeasured
+for these variants. P2 remains open.
+
+Restored locked release baseline: both state tests pass in 216.34
+seconds. Locked all-features workspace check and diff check pass.
+Global Ruff remains at 1,559 diagnostics; pinned Jig planned evidence
+acquisition times out (124). No staging, commit, or push.
+
+2026-11-29 continuation: A relocated 91-cell `Iy` seed now permits
+one actual signed `getchar`, with no discarded first read. C10 selects
+M125; nine real rotations prepare 7,138,732 and leave M126=121.
+C56 reads, C61/C62 convert with real crazy writes, and C63 onward
+emits 1..16 copies before halt (65..80 guest steps). The source-bound
+single direct/nested putchar chain now admits signed MCTI, independently
+rechecks the exact SSA and physical trace, and publishes actual C23
+EOF as ff. An exhaustive physical 257-class test plus depth-two and
+sixteen edge cases passes. Native C23 -O0/-O2 UBSan and guest parity
+and refusal controls cover complete nested chains and unread suffixes.
+Multiple independent reads remain unsupported by this layout; the
+mutable checksum, general C state and fixed 100,000-step ceiling are
+unchanged. No global gate or Git publication is yet established.
+
+2026-11-29 continuation: The 91-cell signed converter now supports
+source-bound immutable signed input aliases and explicit unsigned-char
+narrowing inside nested output calls. A prefix of at most ten discarded
+reads uses the pre-rotation cells, and trailing discarded reads execute
+after all outputs. Prefix + output + suffix is bounded at sixteen,
+with the converted signed read separate. Typed SSA and normative
+read/write order, count and halt are independently verified; the
+257-class scalar oracle remains. Thirteen required complete C forms
+pass native C23 -O0/-O2 UBSan and actual VM parity across nine input
+vectors, including exact steps. The independent physical schedule
+fixture passes 20 input/layout pairs and five invalid-count controls;
+forged evidence and unsupported effects refuse. General mutable state
+and multiple live input bytes remain open. The 100,000-step ceiling
+and full dynamic checksum blocker remain unchanged.
+
+2026-11-29 continuation: Signed-local rebinding now distinguishes
+actual read identities and permits dead earlier reads (including
+interleaved discarded reads) within the ten-prefix bound. Ten newly
+required C forms pass pinned native -O0/-O2 UBSan and actual guest
+parity on nine input streams each. Forged, omitted, stale alias and
+over-limit controls refuse. A 467-cell Iy layout uses a guest-written
+pointer, two independent virgin operand pairs six cells apart, and a
+code jump around skipped source cells. It converts both signed reads
+with two actual crazy writes each. The source-checked and typed-only
+independently verified two-chain grammar publishes 1..3 outputs of the
+first converted byte and 1..16 of the second, in 163 + second outputs
+(164..179) guest steps. Native/guest parity, independent 257-class
+scalar and 265 physical input/schedule checks, exact trace and
+provenance refusal controls pass. General live-byte storage, the
+original full dynamic EOF checksum and the fixed 100,000-step cap
+remain unchanged.
+
+2026-11-29 continuation: Two ordered signed local output clusters
+now support source-proven assignments, refreshed aliases, narrowing,
+and discarded input effects. Four required complete C forms pass
+native C23 -O0/-O2 UBSan and normative guest parity on eight binary
+streams. The 467-cell physical layout also permits up to ten discarded
+reads before the first conversion, six between conversions, and
+trailing discarded reads, with at most sixteen discarded reads total.
+The actual halt count is 163 + second outputs + trailing reads.
+Four additional complete C forms pass the same eight-stream matrix.
+Independent physical replay passes 36 schedule/input combinations
+and six excessive/overflowing schedule refusals. The original 265
+two-conversion byte and boundary cases still pass. Forged aliases,
+omitted reads at every schedule position, absent source and excess
+effects refuse. Strict scoped Rust Clippy, Ruff and Basedpyright pass.
+The full mutable EOF checksum, general state, and the fixed 100,000
+step publication ceiling remain unchanged.
+
+The two-chain direct/nested expression grammar now shares these
+discarded-read bounds. Two additional required native/guest forms
+pass eight input vectors each; four excessive schedules refuse.
+Existing multi-read EOF publication tests now require three admitted
+forms to publish correctly and two unsupported forms to refuse.
+Global Ruff still reports 1,557 errors and pinned Jig check times
+out during planned evidence acquisition (124). No staging or push.
+
+
+2026-11-29 continuation: Mixed direct/local signed clusters compose in
+either order. Deferred dead-read classification admits a standalone
+nested output with discarded reads and a final local output cluster
+followed by unobserved rebindings. The physical converters and all
+schedule limits remain unchanged. A sixteen-program native C23
+-O0/-O2 UBSan and actual guest matrix passes eight binary streams per
+program with exact step counts; three whole-source omission controls
+cover ten read identities, and stale, forged and excessive effects
+refuse. Scoped strict adapter Clippy and Ruff pass. The full checksum
+and 100,000-step ceiling remain unchanged.
+
+The chained state-zero allocation probe measured three alternatives
+against the retained 104-anchor/56-pair raw bootstrap (133,246 steps).
+With identical 1,263 planned words and matching post-boot registers,
+96/48 took 135,237 steps, 104/48 took 133,724, and 112/48 took 133,691.
+All three independently replayed to first input. The remaining three
+configurations were interrupted by the tool timeout and are unmeasured;
+no optimized-route or state-193 result is claimed for the alternatives.
+No allocation change was retained, and the temporary test was removed.
+
+Final continuation validation: all 260 adapter unit tests, strict scoped
+adapter Clippy, pinned Rust formatting, scoped Ruff and BasedPyright,
+locked all-feature workspace checking, six targeted refusal/provenance
+methods and both original nested/local identity regressions passed.
+All three whole-checksum tests pass via explicit refusal, not publication.
+Global Ruff remains at 1,557 findings. Jig doctor exits zero with
+status degraded; using the pinned Latexmk 4.88 resolves host drift,
+but Jig check still times out acquiring planned evidence (124).
+The Git reservation was inspected and released with no staged changes;
+main and origin/main agree. No commit or push was attempted.
+
+2026-11-29 continuation evidence: a complete three-cluster signed C23
+source (including a discarded read) now produces `808000ffff` for
+input `805300ff` under both native UBSan optimization levels and the
+compiled guest. The separate 467-cell normative source and published
+capsule halt in 348 steps. The bounded parametric route uses disjoint
+fresh operand pairs; typed trace admission checks read/output identities,
+conversion writes and EOF boundaries. The direct nested-call matrix
+including three, five and eight clusters passed; the mixed-local
+three/four-cluster native and guest test now also passes on eight streams
+each. Six independent physical schedules span all cluster counts from
+three through eight with 131 input-prefix replays (including EOF at
+every consumed position and unread suffixes). Independent scalar
+rotation and crazy oracles authenticate each fresh pair's operand
+history and final words, ordered inputs and outputs and exact halt
+counts. Ten invalid schedules and a foreign profile refuse. Strict
+layout, adapter and physical-test Clippy pass. The three original
+complete-checksum refusal tests pass; the general mutable checksum
+remains unpublished and the 100,000-step ceiling is unchanged.
+The additional three-cluster source-provenance control rejects each of
+seven input-effect omissions, each of four output-effect omissions,
+absent source, and a stale local alias. Its genuine source publishes.
+The final five Python controls and two targeted Rust release tests
+pass. The previous bootstrap cleanup left 1,431 repository-wide Ruff
+findings; decomposing the LLVM validation import reduces its scoped
+count from 208 to 55 and the global count to 1,278. Strict BasedPyright
+passes for the LLVM module, and all 1,613 LLVM, LLVM-development, and
+project bootstrap tests pass. An adjacent CUDA-bootstrap and uv
+path-admission run passes 581 more tests. No lint rules or
+publication limits were changed. Jig doctor exits zero; the default
+check rejects system LaTeXmk 4.89, while the verified 4.88/ChkTeX 1.7.10
+retry
+reaches planned evidence and times out (124). No global gate or Git
+publication is claimed.
+
+2026-11-29 continuation: two simultaneously live signed input locals
+now support an independently verified bounded saved-word output schedule
+of 2–16 effects in arbitrary order, with both identities used. Physical
+reload rotates a preserved word through all fifteen trits, restoring
+its original value and the accumulator. Three complete native C23
+-O0/-O2 UBSan and actual guest programs pass eight streams each; their
+exact halt counts are 383, 833 and 3,764. Release physical coverage has
+272 replays and six invalid schedule/profile controls. Source-effect
+omissions, forged bindings, absent source, unsupported additional
+reads/arithmetic and excessive schedules refuse. An inherited three
+ordered-rebinding refusal expectation is now a positive regression;
+nine clusters still refuse. Scoped strict product and physical Clippy,
+Python Ruff and BasedPyright, locked workspace build/check, and whitespace
+checks pass. Full mutable EOF checksum remains unlinked; the fixed
+100,000-step cap is unchanged. LLVM validation structural debt fell
+from 55 to one scoped Ruff diagnostic (independent native enumeration),
+with 2,273 combined bootstrap regressions and strict typing passing.
+Global Ruff remains blocked at 1,224 diagnostics. Jig doctor exits zero;
+verified Latexmk 4.88/ChkTeX 1.7.10 check expires acquiring planned evidence
+(124). No global receipt, stage, commit or push.
+
+2026-11-29 continuation: chronological retained signed reads now
+admit two to eight immutable input identities, all used, with at
+most sixteen writes, zero to three before the second read and at
+least one earlier identity used after a later read. Exact source
+and typed SSA provenance, independent full VM trace verification,
+and scalar conversion/rotation oracles remain mandatory. Complete
+three-read interleaving and eight-read reverse C23 native/guest
+matrices halt in 1,628 and 8,573 steps (1,877/8,927 raw cells).
+An eight-read boundary with three early and sixteen total outputs
+halts in 8,579 steps. Thirty independent physical input-prefix replays preserve all
+allocated pairs, I/O order and operand histories. Ten omitted
+effects, future identity, absent source and out-of-contract effects
+refuse. Prior two-read layouts and receipt counts are unchanged.
+Seven rebuilt Python regression methods, two new physical test
+methods, strict scoped Clippy, Ruff and BasedPyright pass. All three
+frozen checksum controls still pass through explicit unlinked
+refusal; general mutable storage/branching and the unchanged
+100,000-step publication ceiling remain blockers. LLVM bootstrap
+test lint cleanup removes fourteen Ruff findings (global 1,224 to
+1,210), reduces strict type diagnostics 161 to 92 and passes all
+467 regressions. Jig doctor exits zero with degraded status, while
+the pinned external tool check times out at planned evidence (124).
+No global validation receipt or Git publication.
+
+2026-11-30 continuation: the complete two-retained-local reverse-order
+C source with an intervening discarded read now publishes and runs.
+Bounded discard slots before the first conversion (ten) and after early
+outputs before the second conversion (six) replace no-ops, without new
+guest cells or steps. Three complete programs pass 20 native/guest input
+prefixes each (383/383/1,628 steps), independent physical replay and
+twelve omitted-effect controls. Later discarded reads and outputs after
+a middle discard before the second conversion still refuse. The general
+mutable checksum remains unlinked; the 100,000-step ceiling is unchanged.
