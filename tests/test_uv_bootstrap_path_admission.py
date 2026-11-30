@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 from compression import zstd
+from contextlib import suppress
 from dataclasses import replace
 import errno
 import http.client
@@ -454,7 +455,7 @@ def test_uv_rejects_forged_staging_descriptor(
         *,
         dir_fd: int | None = None,
     ) -> int:
-        if os.fspath(path) in (os.fspath(stage), stage.name):
+        if os.fspath(path) in {os.fspath(stage), stage.name}:
             descriptor = original_open(foreign, os.O_WRONLY)
             opened.append(descriptor)
             return descriptor
@@ -665,7 +666,8 @@ def test_uv_rejects_nonphysical_new_stage_descriptor_status(
             )
         if status_kind == "foreign-device":
             proxy = _ForeignUvStatus(observed)
-            proxy.st_dev = cast("int", cast("object", False))
+            foreign_device: object = False
+            proxy.st_dev = cast("int", foreign_device)
             return cast("os.stat_result", cast("object", proxy))
         native_fields = list(observed)
         native_fields[0] = 0o020000  # Character device, not a regular file.
@@ -1463,7 +1465,7 @@ def test_uv_does_not_replace_competing_destination_during_publication(
         binary: bytes,
     ) -> None:
         nonlocal calls
-        original_verify(temporary, descriptor, identity, binary)
+        original_verify(temporary, descriptor, identity, binary=binary)
         calls += 1
         if calls == 2:
             assert not executable.exists()
@@ -1557,11 +1559,11 @@ def test_uv_rejects_staging_swap_during_atomic_publication(
         src_dir_fd: int | None = None,
         dst_dir_fd: int | None = None,
     ) -> None:
-        assert os.fspath(source) in (os.fspath(stage), stage.name)
-        assert os.fspath(destination) in (
+        assert os.fspath(source) in {os.fspath(stage), stage.name}
+        assert os.fspath(destination) in {
             os.fspath(executable),
             executable.name,
-        )
+        }
         _ = stage.replace(retained)
         _symlink(stage, foreign, directory=False)
         if src_dir_fd is not None and dst_dir_fd is not None:
@@ -2328,10 +2330,8 @@ def test_binary_authority_rejects_native_stream_on_duplicated_descriptor(
             _ = os.fstat(original_descriptors[0])
     finally:
         for descriptor in original_descriptors:
-            try:
+            with suppress(OSError):
                 os.close(descriptor)
-            except OSError:
-                pass
         for stream in duplicate_streams:
             stream.close()
     assert path.read_bytes() == payload
@@ -2523,7 +2523,7 @@ def test_uv_types_staging_parent_close_fault_without_leaking_stage(
         else:
             descriptor = native_open(path, flags, mode)
         if (
-            os.fspath(path) in (stage.name, os.fspath(stage))
+            os.fspath(path) in {stage.name, os.fspath(stage)}
             and flags & os.O_EXCL
         ):
             opened.append(descriptor)
@@ -2711,10 +2711,8 @@ def test_uv_parent_walk_close_failure_does_not_leak_new_child(
         ):
             _ = os.fstat(opened_children[0])
     finally:
-        try:
+        with suppress(OSError):
             native_close(opened_children[0])
-        except OSError:
-            pass
 
 
 @pytest.mark.parametrize(
