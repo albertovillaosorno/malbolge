@@ -3548,3 +3548,83 @@ bytes in fourteen normative VM steps. A two-level loop also proves
 independent compound outer and postfix inner induction and nine guest
 byte outputs. Forged AST and non-unit steps refuse without artifacts.
 Dynamic guest-side C loops and general mutable storage remain unsupported.
+
+### Source-bound one-read signed output (2026-11-29)
+
+The exact single `void emit(void)` expression `putchar(getchar());`
+(or a contiguous chain of up to sixteen nested `putchar` calls) now
+uses a separately verified signed read, explicit byte truncation, and
+one output effect per call. The 91-cell loader-valid physical guest
+consumes precisely one read and emits C23 `ff` for EOF; it needs
+65 through 80 guest steps. Original C bytes and normalized Clang
+ancestry are mandatory. Multiple independent reads and other body
+effects still require their own physical and source proof. This does
+not admit mutable EOF-checksum compilation or failed host outputs.
+
+### Immutable signed local output schedules (2026-11-29)
+
+A source-proven signed local initialized by `getchar()` may be copied
+to immutable aliases and emitted by direct or nested `putchar` calls,
+including explicit `(unsigned char)` narrowing. The closed grammar
+also admits up to ten standalone discarded reads before the local and
+standalone discarded reads after all outputs. The combined number of
+discarded reads and outputs is at most sixteen, with at least one
+output and one separate converted read. Every original source span
+and normalized call must authenticate; typed admission separately
+checks the exact ordered SSA effects. Actual guest execution consumes
+the discarded reads and emits the selected C23 byte, including EOF as
+`ff`, in 64 + outputs + trailing reads steps. Arbitrary mutable state,
+interleaving reads with uses of the resident byte, and the full dynamic
+checksum remain outside this bounded proof.
+
+### Dead read rebindings and independent signed output chains (2026-11-29)
+
+Before the selected final read, the local grammar can overwrite signed
+bindings, copy or refresh aliases and interleave standalone discarded
+reads. Every binding retains its actual read identity; a stale alias
+cannot select the converted byte. All dead prior reads still count
+against the ten-read prefix and the original sixteen-effect bound.
+
+Two separate direct or nested putchar/getchar expression chains also
+have their own signed projection. The first chain has one to three
+output calls and the second one to sixteen. Complete original source
+and normalized ancestry bind both independent reads. The typed backend
+requires a distinct signed read, byte truncation and output SSA cluster
+for each; the real 467-cell guest halts in 164..179 steps. Neither
+grammar admits general mutable storage or the complete EOF checksum.
+
+### Ordered signed local output clusters (2026-11-29)
+
+The independent two-conversion path also accepts source-proven signed
+local bindings, copies, reassignments and unsigned-char narrowing. Each
+selected read must be emitted before beginning the next output cluster.
+Stale aliases do not acquire the latest read identity. The path supports
+one to three first outputs, one to sixteen second outputs, and up to
+sixteen discarded reads in total (at most ten before the first conversion
+and six between them). Both source and typed admission authenticate
+the ordered reads and separate truncations, including all discarded
+effects. The 467-cell guest halts in 163 + second outputs + trailing
+discarded reads steps. This does not admit general dynamic C storage,
+more than two output clusters, or the complete mutable EOF checksum.
+
+The same discarded-read bounds apply to two direct or nested expression
+chains separated by standalone source-proven reads.
+
+### Chronological retained signed reads (2026-11-29)
+
+A separate closed projection permits two to eight distinct immutable
+`int` locals initialized directly by `getchar()`, with outputs
+interleaved in source order and older values remaining available after
+later reads. Each read must contribute an output; at least one older
+identity must be selected after a later read. Direct and nested
+successful `putchar` calls and explicit `(unsigned char)` narrowing
+are supported, up to sixteen output effects total and at most three
+before the second read. The source proof binds every original
+declaration and reference; the canonical typed backend independently
+admits each read/truncate pair and the selected output identity in
+effect order. The physical guest keeps each converted word in its own
+pair, with a full fifteen-trit rotation restoring the saved word when
+selected. Complete three-read and eight-read source cases halt in
+1,628 and 8,573 steps. This path does not support reassignment, alias
+creation, discarded reads, general arithmetic or dynamic control
+flow, and it does not publish the complete mutable EOF checksum.

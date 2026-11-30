@@ -139,7 +139,9 @@ pub use eof_branch_plan::{
     admit_c23_iy_converted_eof_control_word_plan,
 };
 pub use eof_c23_conversion_source::{
-    C23OperandProbeSourceError, admit_c23_probe_graphical_source,
+    C23OperandProbeSourceError, SavedSignedEffect,
+    admit_c23_probe_graphical_source, build_c23_double_signed_echo_source,
+    build_c23_double_signed_echo_with_discards_source,
     build_c23_first_input_lossless_store_source,
     build_c23_first_input_saved_and_echoed_source,
     build_c23_first_input_saved_eight_rotations_source,
@@ -151,8 +153,12 @@ pub use eof_c23_conversion_source::{
     build_c23_nine_rotated_second_input_crazy_probe_source,
     build_c23_nine_rotated_signed_conversion_without_output_source,
     build_c23_nine_rotated_signed_output_source,
-    build_c23_operand_probe_source,
+    build_c23_operand_probe_source, build_c23_saved_signed_echo_source,
+    build_c23_saved_signed_schedule_source,
+    build_c23_signed_echo_clusters_source,
     build_c23_signed_output_with_post_conversion_fold_source,
+    build_c23_single_signed_echo_source,
+    build_c23_single_signed_echo_with_discards_source,
     build_c23_two_inputs_eof_fetch_probe_source,
     build_c23_two_inputs_saved_and_echoed_source,
 };

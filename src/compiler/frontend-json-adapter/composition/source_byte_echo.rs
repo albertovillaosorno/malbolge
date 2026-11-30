@@ -87,10 +87,12 @@ mod lazy_byte_predicate_tests;
 #[path = "../../../../tests/compiler/induction_lazy_predicate.rs"]
 mod induction_lazy_predicate_tests;
 
+use std::array::from_fn;
 use std::collections::{HashMap, HashSet};
 use std::iter::{once, successors};
 use std::mem::take;
 
+use super::signed_input_literal::SavedSignedLocalEffect;
 use super::typed::{
     BasicBlock, BasicBlockSpec, FrontendArtifact, FrontendArtifactSpec,
     FrontendFallthroughVoidFunctionSpec, FrontendReturnVoidFunction, Function,
@@ -109,6 +111,7 @@ const MAX_SOURCE_OUTPUTS: usize = 256;
 const MAX_BYTE_IDENTITY_DEPTH: usize = 12;
 const MAX_BYTE_IDENTITY_LENGTH: usize = 160;
 const MAX_NESTED_LOCAL_DEPTH: usize = 16;
+const MAX_SIGNED_CLUSTERS: usize = 8;
 const MAX_STATIC_IF_DEPTH: usize = 4;
 const MAX_STATIC_FOR_DEPTH: usize = 3;
 const MAX_STATIC_PREDICATE_DEPTH: usize = 8;
@@ -122,6 +125,351 @@ struct LocalDeclaration<'node> {
     line: u32,
     name: &'node str,
     variable_reference: String,
+}
+
+type SignedDirectChain<'node> = (usize, &'node Node, Vec<&'node Node>);
+type SignedEchoStart<'node> = (SignedLocalEcho<'node>, &'node [Node]);
+type SignedLocalCluster<'node> = (&'node Node, Vec<&'node Node>);
+type SavedSignedOutput<'node> = (u8, usize, Vec<&'node Node>);
+
+struct SavedSignedLocals<'node> {
+    effects: Vec<SavedSignedLocalEffect<'node>>,
+    leading: usize,
+    between: usize,
+    locals: Vec<LocalDeclaration<'node>>,
+    outputs: usize,
+    retained: bool,
+    used: HashSet<u8>,
+}
+
+impl<'node> SavedSignedLocals<'node> {
+    fn finish(self) -> Option<Vec<SavedSignedLocalEffect<'node>>> {
+        (self.retained && self.locals.len() == self.used.len())
+            .then_some(self.effects)
+    }
+
+    fn output(&mut self, index: u8, calls: Vec<&'node Node>) -> Option<()> {
+        self.outputs = self.outputs.checked_add(calls.len())?;
+        if self.outputs > 16
+            || (self.locals.len() == 1
+                && (self.outputs > 3 || self.between != 0))
+        {
+            return None;
+        }
+        self.retained |=
+            usize::from(index).saturating_add(1) < self.locals.len();
+        let _: bool = self.used.insert(index);
+        self.effects.extend(
+            calls
+                .into_iter()
+                .rev()
+                .map(|call| SavedSignedLocalEffect::Output(index, call)),
+        );
+        Some(())
+    }
+
+    fn discard(&mut self, call: &'node Node) -> Option<()> {
+        match self.locals.len() {
+            0 if self.leading < 10 => self.leading += 1,
+            1 if self.between < 6 => self.between += 1,
+            _ => return None,
+        }
+        self.effects.push(SavedSignedLocalEffect::Discard(call));
+        Some(())
+    }
+
+    fn read(&mut self, local: LocalDeclaration<'node>) -> Option<()> {
+        if self.locals.len() >= MAX_SIGNED_CLUSTERS
+            || self.locals.iter().any(|prior| prior.name == local.name)
+        {
+            return None;
+        }
+        self.effects.push(SavedSignedLocalEffect::Read(local.input));
+        self.locals.push(local);
+        Some(())
+    }
+}
+
+// A local binding records its exact input node even after another local is
+// rebound. A completed first cluster may never become live again.
+struct SignedLocalEcho<'node> {
+    bindings: Vec<LocalDeclaration<'node>>,
+    clusters: Vec<SignedLocalCluster<'node>>,
+    discards: [Vec<&'node Node>; MAX_SIGNED_CLUSTERS + 1],
+    outputs: Vec<&'node Node>,
+    previous: u32,
+    read: &'node Node,
+}
+
+impl<'node> SignedLocalEcho<'node> {
+    // Earlier input effects become discarded only when no output has used
+    // them. A completed first output cluster may instead select the separate
+    // two-read layout. Stale aliases keep their original input identity.
+    fn advance_read(&mut self, read: &'node Node, end: u32) -> Option<()> {
+        self.complete_read()?;
+        self.read = read;
+        self.previous = end;
+        Some(())
+    }
+
+    fn alias(
+        &mut self,
+        body: &Node,
+        nodes: &'node [Node],
+        source: &[u8],
+    ) -> Option<usize> {
+        if self.bindings.len() >= MAX_NESTED_LOCAL_DEPTH {
+            return None;
+        }
+        let declaration = nodes.get(..4)?;
+        let alias = self.bindings.iter().find_map(|binding| {
+            prove_local_alias(
+                declaration,
+                (body, self.previous, body.id),
+                binding,
+                source,
+            )
+        })?;
+        if self
+            .bindings
+            .iter()
+            .any(|binding| binding.name == alias.name)
+        {
+            return None;
+        }
+        self.previous = alias.declaration_end;
+        self.bindings.push(alias);
+        Some(declaration.len())
+    }
+
+    // Do not decide whether a dead read follows the final cluster or sits
+    // between two clusters until a later output actually uses a new input.
+    fn complete_read(&mut self) -> Option<()> {
+        if self.outputs.is_empty() {
+            let index = self.clusters.len();
+            let discarded = self.discards.get_mut(index)?;
+            let limit = if index == 0 {
+                10
+            } else {
+                16
+            };
+            if discarded.len() >= limit {
+                return None;
+            }
+            discarded.push(self.read);
+        } else {
+            if self.clusters.len() >= MAX_SIGNED_CLUSTERS {
+                return None;
+            }
+            self.clusters.push((self.read, take(&mut self.outputs)));
+        }
+        Some(())
+    }
+
+    fn consume(
+        &mut self,
+        body: &Node,
+        nodes: &'node [Node],
+        source: &[u8],
+    ) -> Option<usize> {
+        let first = nodes.first()?;
+        match first.kind.as_str() {
+            "call-expression"
+                if first.reference.as_deref() == Some("external:getchar") =>
+            {
+                self.discard(body, nodes, source)
+            },
+            "declaration-statement" => self.declare(body, nodes, source),
+            "binary-expression" => self.reassign(body, nodes, source),
+            _ => self.output(body, nodes, source),
+        }
+    }
+
+    fn copy_assignment(
+        &mut self,
+        body: &Node,
+        nodes: &'node [Node],
+        source: &[u8],
+    ) -> Option<usize> {
+        let assignment = nodes.get(..4)?;
+        let (destination_index, read) =
+            self.bindings.iter().enumerate().find_map(
+                |(index, destination)| {
+                    self.bindings.iter().find_map(|origin| {
+                        prove_local_copy_assignment(
+                            assignment,
+                            (body, self.previous, body.id),
+                            (destination, origin),
+                            source,
+                        )?;
+                        Some((index, origin.input))
+                    })
+                },
+            )?;
+        self.bindings.get_mut(destination_index)?.input = read;
+        self.previous = assignment.first()?.span.end.byte;
+        Some(assignment.len())
+    }
+
+    fn declare(
+        &mut self,
+        body: &Node,
+        nodes: &'node [Node],
+        source: &[u8],
+    ) -> Option<usize> {
+        if let Some(local) = nodes.get(..5).and_then(|declaration| {
+            prove_signed_read_local(declaration, body, self.previous, source)
+        }) {
+            if self.bindings.len() >= MAX_NESTED_LOCAL_DEPTH
+                || self
+                    .bindings
+                    .iter()
+                    .any(|binding| binding.name == local.name)
+            {
+                return None;
+            }
+            self.advance_read(local.input, local.declaration_end)?;
+            self.bindings.push(local);
+            return Some(5);
+        }
+        self.alias(body, nodes, source)
+    }
+
+    fn discard(
+        &mut self,
+        body: &Node,
+        nodes: &'node [Node],
+        source: &[u8],
+    ) -> Option<usize> {
+        let head = nodes.first_chunk::<3>()?;
+        let call = prove_signed_discard(body, head, source, self.previous)?;
+        // There is no local binding for this read. A subsequent bound read
+        // can replace it, but an output of any earlier binding must refuse.
+        self.advance_read(call, call.span.end.byte)?;
+        Some(head.len())
+    }
+
+    fn finish(mut self) -> Option<SignedLocalEchoEffects<'node>> {
+        self.complete_read()?;
+        let count = self.clusters.len();
+        let (_, outputs) = self.clusters.first()?;
+        let discards = self
+            .discards
+            .into_iter()
+            .take(count.checked_add(1)?)
+            .collect::<Vec<_>>();
+        let total = discards
+            .iter()
+            .try_fold(0usize, |sum, reads| sum.checked_add(reads.len()))?;
+        let limit = if count == 1 {
+            total.checked_add(outputs.len())?
+        } else {
+            let between = discards.get(1..count)?;
+            if outputs.len() > 3 || between.iter().any(|reads| reads.len() > 6)
+            {
+                return None;
+            }
+            total
+        };
+        if limit > 16 {
+            return None;
+        }
+        Some(SignedLocalEchoEffects {
+            clusters: self.clusters,
+            discards,
+        })
+    }
+
+    fn new(
+        read: &'node Node,
+        previous: u32,
+        leading: Vec<&'node Node>,
+    ) -> Self {
+        let mut discards = from_fn(|_| Vec::new());
+        discards[0] = leading;
+        Self {
+            bindings: Vec::new(),
+            clusters: Vec::new(),
+            discards,
+            outputs: Vec::new(),
+            previous,
+            read,
+        }
+    }
+
+    fn output(
+        &mut self,
+        body: &Node,
+        nodes: &'node [Node],
+        source: &[u8],
+    ) -> Option<usize> {
+        let first = nodes.first()?;
+        if let Some((width, read, calls)) =
+            prove_signed_direct_chain(body, nodes, source, self.previous)
+        {
+            self.advance_read(read, first.span.end.byte)?;
+            self.outputs.extend(calls.into_iter().rev());
+            return Some(width);
+        }
+        let scope = (body, self.previous, first.id, body.id);
+        let (width, calls) = self.bindings.iter().find_map(|binding| {
+            if binding.input.id != self.read.id {
+                return None;
+            }
+            if let Some(call) = nodes
+                .get(..5)
+                .and_then(|prefix| prove_local_output(prefix, scope, binding))
+            {
+                return Some((5, vec![call]));
+            }
+            prove_nested_local_output(nodes, scope, binding).or_else(|| {
+                prove_signed_cast_output_chain(nodes, scope, binding, source)
+            })
+        })?;
+        if self.outputs.len().checked_add(calls.len())? > 16 {
+            return None;
+        }
+        self.previous = first.span.end.byte;
+        // Clang visits outer calls first; C evaluates the inner call first.
+        self.outputs.extend(calls.into_iter().rev());
+        Some(width)
+    }
+
+    fn reassign(
+        &mut self,
+        body: &Node,
+        nodes: &'node [Node],
+        source: &[u8],
+    ) -> Option<usize> {
+        if let Some(assignment) = nodes.get(..5)
+            && let Some((binding, read)) =
+                self.bindings.iter_mut().find_map(|binding| {
+                    let read = prove_local_input_reassignment(
+                        assignment,
+                        (body, self.previous, body.id),
+                        binding,
+                        (source, b';'),
+                    )?;
+                    Some((binding, read))
+                })
+        {
+            binding.input = read;
+            self.advance_read(read, assignment.first()?.span.end.byte)?;
+            return Some(assignment.len());
+        }
+        self.copy_assignment(body, nodes, source)
+    }
+}
+
+struct SignedLocalDiscardProof<'node> {
+    calls: Vec<&'node Node>,
+    previous: u32,
+    remaining: &'node [Node],
+}
+
+struct SignedLocalEchoEffects<'node> {
+    clusters: Vec<SignedLocalCluster<'node>>,
+    discards: Vec<Vec<&'node Node>>,
 }
 
 // Fresh input and resident reuse have different guest effects. A resident
@@ -2275,10 +2623,12 @@ fn input_inside_output(
     false
 }
 
-// Unrolling any bounded for/while/do loop cannot remove the observable EOF
-// result of putchar(getchar()). A surrounding branch does not guard a fresh
-// read performed while evaluating the output. This is refusal only.
-fn is_unchecked_direct_loop_eof_echo(
+// A fresh signed getchar inside putchar can reach EOF whether the call
+// stands alone, initializes or reassigns a local, or is nested in control
+// flow. The successful-byte projection cannot prove C's EOF conversion.
+// Conservatively refuse even in an unselected arm. Source-locked signed
+// EOF specializations precede this gate.
+fn is_unchecked_direct_signed_output(
     nodes: &[Node],
     index: &NodeIndex<'_>,
 ) -> bool {
@@ -2286,14 +2636,9 @@ fn is_unchecked_direct_loop_eof_echo(
         .iter()
         .filter(|node| is_output_call(node))
         .any(|output| {
-            let enclosed_by_loop =
-                parent_ids(index, output.parent, MAX_NESTED_LOCAL_DEPTH)
-                    .filter_map(|id| index.get(&id).copied())
-                    .any(is_loop);
-            enclosed_by_loop
-                && nodes
-                    .iter()
-                    .any(|input| input_inside_output(index, input, output))
+            nodes
+                .iter()
+                .any(|input| input_inside_output(index, input, output))
         })
 }
 
@@ -2375,7 +2720,13 @@ fn input_local_binding<'node>(
     input: &Node,
     index: &NodeIndex<'node>,
 ) -> Option<(u32, &'node str)> {
-    let local = index.get(&input.parent)?;
+    // Comma initializers and other enclosing expressions may carry a
+    // signed read into the declaration. Follow only bounded, containing
+    // ancestors; an unused initializer remains harmless to guest output.
+    let local = parent_ids(index, input.parent, MAX_NESTED_LOCAL_DEPTH)
+        .map_while(|id| index.get(&id).copied())
+        .take_while(|ancestor| within_span(input, ancestor))
+        .find(|ancestor| ancestor.kind == "variable-declaration")?;
     let scope = signed_local_scope(index, local)?;
     let enclosed_by_control =
         parent_ids(index, scope.parent, MAX_NESTED_LOCAL_DEPTH)
@@ -2557,7 +2908,7 @@ pub(super) fn refuses_unchecked_signed_eof(
     let nodes = &artifact.nodes;
     let index: NodeIndex<'_> =
         nodes.iter().map(|node| (node.id, node)).collect();
-    is_unchecked_direct_loop_eof_echo(nodes, &index)
+    is_unchecked_direct_signed_output(nodes, &index)
         || is_unchecked_counter_loop_signed_eof_output(nodes, &index)
 }
 
@@ -10420,6 +10771,305 @@ fn valid_envelope(input: &Artifact, function: &Node, body: &Node) -> bool {
         && body.span.begin.line > 0
         && body.span.begin.column > 0
         && body.span.begin.byte < body.span.end.byte
+}
+
+// An explicit unsigned-char cast followed by integer promotion has the
+// same output as C23 putchar's implicit byte conversion, even for EOF.
+// Authenticate the exact cast and every enclosing output independently.
+fn prove_signed_cast_output_chain<'node>(
+    nodes: &'node [Node],
+    scope: (&Node, u32, u32, u32),
+    local: &LocalDeclaration<'_>,
+    source: &[u8],
+) -> Option<OutputCallProof<'node>> {
+    let (body, previous, expected_id, parent) = scope;
+    let outer = nodes.first()?;
+    let depth = nested_putchar_depth(nodes);
+    let position = (
+        outer.span.begin.byte,
+        outer.span.begin.line,
+        outer.span.begin.column,
+    );
+    let calls = prove_nested_output_prefix(
+        nodes,
+        (expected_id, parent),
+        position,
+        depth,
+    )?;
+    let inner = calls.last()?;
+    let offset = depth.checked_sub(1)?.checked_mul(3)?;
+    let width = offset.checked_add(7)?;
+    let _: &Node = prove_unsigned_cast_local_output(
+        nodes.get(offset..width)?,
+        (body, previous, inner.id, inner.parent),
+        local,
+    )?;
+    prove_nested_output_extents(&calls, position, outer.span.end.byte)?;
+    let spelling = format!(
+        "{}(unsigned char){}{}",
+        "putchar(".repeat(depth),
+        local.name,
+        ")".repeat(depth),
+    );
+    (super::signed_input_literal::source_slice(source, outer)?
+        == spelling.as_bytes())
+    .then_some((width, calls))
+}
+
+fn prove_signed_discard<'node>(
+    body: &Node,
+    head: &'node [Node; 3],
+    source: &[u8],
+    previous: u32,
+) -> Option<&'node Node> {
+    let [input, ..] = head;
+    let call = prove_input_call(head, body, previous, (input.id, body.id))?;
+    prove_delimited_spelling(
+        source,
+        call.span.begin.byte,
+        call.span.end.byte,
+        "getchar();",
+    )?;
+    Some(call)
+}
+
+fn signed_local_discards<'node>(
+    body: &Node,
+    mut remaining: &'node [Node],
+    source: &[u8],
+    mut previous: u32,
+) -> SignedLocalDiscardProof<'node> {
+    let mut calls = Vec::new();
+    for _ in 0usize..=16 {
+        let Some((head, tail)) = remaining.split_first_chunk::<3>() else {
+            break;
+        };
+        let Some(call) = prove_signed_discard(body, head, source, previous)
+        else {
+            break;
+        };
+        previous = call.span.end.byte;
+        calls.push(call);
+        remaining = tail;
+    }
+    SignedLocalDiscardProof {
+        calls,
+        previous,
+        remaining,
+    }
+}
+
+fn prove_signed_read_local<'node>(
+    declaration: &'node [Node],
+    body: &Node,
+    previous: u32,
+    source: &[u8],
+) -> Option<LocalDeclaration<'node>> {
+    let local = prove_local_declaration(declaration, body, previous, body.id)?;
+    let spelling = format!("int {} = getchar();", local.name);
+    (super::signed_input_literal::source_slice(source, declaration.first()?)?
+        == spelling.as_bytes())
+    .then_some(local)
+}
+
+// Reuse the closed nested-call proof and bind the exact standalone
+// expression. The global source-token gate also covers statement gaps.
+fn prove_signed_direct_chain<'node>(
+    body: &Node,
+    nodes: &'node [Node],
+    source: &[u8],
+    previous: u32,
+) -> Option<SignedDirectChain<'node>> {
+    let outer = nodes.first()?;
+    let (width, read, calls) =
+        super::nested_byte_echo::nested_call(nodes, body, previous, outer.id)?;
+    let spelling = format!(
+        "{}getchar(){};",
+        "putchar(".repeat(calls.len()),
+        ")".repeat(calls.len()),
+    );
+    prove_delimited_spelling(
+        source,
+        outer.span.begin.byte,
+        outer.span.end.byte,
+        &spelling,
+    )?;
+    Some((width, read, calls))
+}
+
+fn signed_local_start<'node>(
+    body: &Node,
+    leading: SignedLocalDiscardProof<'node>,
+    source: &[u8],
+) -> Option<SignedEchoStart<'node>> {
+    if let Some((declaration, remaining)) =
+        leading.remaining.split_first_chunk::<5>()
+        && let Some(local) =
+            prove_signed_read_local(declaration, body, leading.previous, source)
+    {
+        let mut state = SignedLocalEcho::new(
+            local.input,
+            local.declaration_end,
+            leading.calls,
+        );
+        state.bindings.push(local);
+        return Some((state, remaining));
+    }
+    let (width, read, calls) = prove_signed_direct_chain(
+        body,
+        leading.remaining,
+        source,
+        leading.previous,
+    )?;
+    let outer = leading.remaining.first()?;
+    let mut state =
+        SignedLocalEcho::new(read, outer.span.end.byte, leading.calls);
+    state.outputs.extend(calls.into_iter().rev());
+    Some((state, leading.remaining.get(width..)?))
+}
+
+fn signed_local_echo_effects<'node>(
+    body: &Node,
+    nodes: &'node [Node],
+    source: &[u8],
+) -> Option<SignedLocalEchoEffects<'node>> {
+    let leading =
+        signed_local_discards(body, nodes, source, body.span.begin.byte);
+    if leading.calls.len() > 10 {
+        return None;
+    }
+    let (mut state, mut remaining) = signed_local_start(body, leading, source)?;
+    while !remaining.is_empty() {
+        let width = state.consume(body, remaining, source)?;
+        remaining = remaining.get(width..)?;
+    }
+    state.finish()
+}
+
+// Every output must prove one exact immutable signed declaration, including
+// nested putchar and explicit unsigned-char narrowing. Read declarations may
+// interleave with outputs; no assignment, arithmetic or hidden effect is
+// omitted by this projection.
+fn saved_signed_output<'node>(
+    (body, previous): (&Node, u32),
+    nodes: &'node [Node],
+    locals: &[LocalDeclaration<'node>],
+    source: &[u8],
+) -> Option<SavedSignedOutput<'node>> {
+    let scope = (body, previous, nodes.first()?.id, body.id);
+    locals.iter().enumerate().find_map(|(index, local)| {
+        let (width, calls) = nodes
+            .get(..5)
+            .and_then(|prefix| prove_local_output(prefix, scope, local))
+            .map(|call| (5, vec![call]))
+            .or_else(|| prove_nested_local_output(nodes, scope, local))
+            .or_else(|| {
+                prove_signed_cast_output_chain(nodes, scope, local, source)
+            })?;
+        Some((u8::try_from(index).ok()?, width, calls))
+    })
+}
+
+fn saved_signed_local_echo<'node>(
+    body: &Node,
+    mut nodes: &'node [Node],
+    source: &[u8],
+) -> Option<Vec<SavedSignedLocalEffect<'node>>> {
+    let mut state = SavedSignedLocals {
+        effects: Vec::new(),
+        leading: 0,
+        between: 0,
+        locals: Vec::new(),
+        outputs: 0,
+        retained: false,
+        used: HashSet::new(),
+    };
+    let mut previous = body.span.begin.byte;
+    while let Some(first) = nodes.first() {
+        if let Some((declaration, tail)) = nodes.split_first_chunk::<5>()
+            && let Some(local) =
+                prove_signed_read_local(declaration, body, previous, source)
+        {
+            previous = local.declaration_end;
+            state.read(local)?;
+            nodes = tail;
+        } else if let Some((head, tail)) = nodes.split_first_chunk::<3>()
+            && let Some(call) =
+                prove_signed_discard(body, head, source, previous)
+        {
+            state.discard(call)?;
+            previous = call.span.end.byte;
+            nodes = tail;
+        } else {
+            let (index, width, calls) = saved_signed_output(
+                (body, previous),
+                nodes,
+                &state.locals,
+                source,
+            )?;
+            state.output(index, calls)?;
+            previous = first.span.end.byte;
+            nodes = nodes.get(width..)?;
+        }
+    }
+    state.finish()
+}
+
+/// Admit source-proven signed outputs of the current live read identity.
+///
+/// Independent clusters are bounded by the fresh-pair layout contract.
+/// This is not general signed local evaluation.
+/// Called only after complete source token, position and digest admission.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "closed source-preflight projection"
+)]
+pub(super) fn canonical_signed_local_echo(
+    input: &Artifact,
+    source: &[u8],
+) -> Result<super::CanonicalGuestProjection, FrontendJsonError> {
+    let [function, body, nodes @ ..] = input.nodes.as_slice() else {
+        return Err(FrontendJsonError::Unsupported);
+    };
+    if !valid_envelope(input, function, body)
+        || function.name.as_deref() != Some("emit")
+        || !nodes.iter().enumerate().all(|(offset, node)| {
+            u32::try_from(offset).ok().and_then(|id| id.checked_add(3))
+                == Some(node.id)
+        })
+    {
+        return Err(FrontendJsonError::Unsupported);
+    }
+    if let Some(effects) = saved_signed_local_echo(body, nodes, source) {
+        return super::signed_input_literal::emit_saved_signed_echo(
+            input,
+            (function, body),
+            &effects,
+        );
+    }
+    let effects = signed_local_echo_effects(body, nodes, source)
+        .ok_or(FrontendJsonError::Unsupported)?;
+    let discarded: Vec<_> =
+        effects.discards.iter().map(Vec::as_slice).collect();
+    match (effects.clusters.as_slice(), discarded.as_slice()) {
+        ([(read, outputs)], [leading, trailing]) => {
+            super::signed_input_literal::emit_signed_single_echo(
+                input,
+                (function, body),
+                (leading, read, trailing),
+                outputs,
+            )
+        },
+        ([_, _, ..], _) => {
+            super::signed_input_literal::emit_signed_echo_clusters(
+                input,
+                (function, body),
+                effects.clusters,
+                &discarded,
+            )
+        },
+        _ => Err(FrontendJsonError::Unsupported),
+    }
 }
 
 /// Admit a source-authenticated successful-byte input/output trace.

@@ -2275,6 +2275,21 @@ pub(super) fn verified_straight_write_output_layout<const N: usize>(
     None
 }
 
+/// Try the existing short terminal-output geometry before wider search.
+/// The compact range preserves the earlier candidate order for short guests.
+pub(super) fn verified_compact_quad_output_layout(
+    profile: &'static ProfileDescriptor,
+    expected: [u8; 4],
+    source_cells: &[[u8; 6]],
+) -> Option<LinearLayout> {
+    verified_terminal_layout_range(
+        profile,
+        expected,
+        source_cells,
+        TerminalSearchRange::new(TerminalSuffix::Output, 36, 30),
+    )
+}
+
 /// Try a complete output stream with no count-specific hard-coded bytes.
 ///
 /// This is only a proposal grammar: all accepted code is independently
@@ -2740,7 +2755,7 @@ fn proposed_variable_source_scratch_at_jump_with_checker<const N: usize, T>(
     search.complete(&states, admit)
 }
 
-fn verified_variable_source_scratch_at_jump<const N: usize>(
+pub(super) fn verified_variable_source_scratch_at_jump<const N: usize>(
     profile: &'static ProfileDescriptor,
     expected: [u8; N],
     jump_position: usize,

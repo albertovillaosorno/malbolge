@@ -121,6 +121,8 @@ const MAX_NESTED_OUTPUT_SCOPES: usize = 128;
 pub enum FrontendGuestMode {
     /// One or more direct successful-byte input/output calls from source C.
     AdjacentEcho = 0,
+    /// Bounded, independently searched static output trace from local flow.
+    BoundedStaticLiteralStream = 58,
     /// One or more source-checked, discarded signed getchar results, EOF
     /// included.
     DiscardedGetchar = 3,
@@ -231,8 +233,16 @@ pub enum FrontendGuestMode {
     LatestRead = 1,
     /// Emit an independently witnessed nonzero byte using guest rotation.
     SeededByteLiteral = 56,
+    /// Three to eight independently converted signed read/output clusters.
+    SignedClusterEcho = 61,
+    /// Two independently converted signed reads and outputs.
+    SignedDoubleEcho = 60,
+    /// Two live signed input values are retained for arbitrary output order.
+    SignedSavedEcho = 62,
     /// Signed second read is output with C23 EOF-to-byte conversion.
     SignedSecondEcho = 5,
+    /// One signed read converted to a byte and forwarded through output calls.
+    SignedSingleEcho = 59,
     /// Real second signed input selects EOF or byte output after first echo.
     TwoReadEofBranch = 6,
     /// Exactly two different outputs: initial zero then a VM-witnessed byte.
@@ -1572,7 +1582,23 @@ fn source_preflight(
     if !source_provenance::source_tokens_match(&artifact, witness) {
         return Err(FrontendJsonError::Unsupported);
     }
-    Ok(None)
+    Ok(
+        signed_input_literal::canonical_signed_second_echo(bytes, witness)
+            .or_else(|_error| {
+                nested_byte_echo::canonical_signed_single_echo(bytes, witness)
+            })
+            .or_else(|_error| {
+                nested_byte_echo::canonical_signed_double_echo(
+                    &artifact, witness,
+                )
+            })
+            .or_else(|_error| {
+                source_byte_echo::canonical_signed_local_echo(
+                    &artifact, witness,
+                )
+            })
+            .ok(),
+    )
 }
 
 /// Admit source-checked byte casts only when the caller supplies the original
@@ -1587,12 +1613,6 @@ pub fn canonical_guest_typed_ir_with_source(
 ) -> Result<CanonicalGuestProjection, FrontendJsonError> {
     if let Some(witness) = source
         && let Some(projection) = source_preflight(bytes, witness)?
-    {
-        return Ok(projection);
-    }
-    if let Some(witness) = source
-        && let Ok(projection) =
-            signed_input_literal::canonical_signed_second_echo(bytes, witness)
     {
         return Ok(projection);
     }

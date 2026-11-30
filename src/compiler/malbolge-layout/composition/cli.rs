@@ -43,57 +43,66 @@ use std::path::{Path, PathBuf};
 use std::process::{ExitCode, id};
 
 use malbolge::{
-    ProfileDescriptor, ProfileMachine, RunOutcome, Termination, TraceInput,
-    build_capsule, parse_capsule, target_profile,
+    ProfileDescriptor, ProfileMachine, ProfileStepTrace, RunOutcome,
+    Termination, TraceInput, build_capsule, parse_capsule, target_profile,
 };
 
 use crate::bridge::ternary::{
     TernaryOperation, TernaryProgram, canonical_ternary_program,
 };
 use crate::bridge::{
-    ByteEchoBridgeError, encode_discarded_getchar,
-    encode_discarded_input_literal, encode_distinct_literal_eight,
-    encode_distinct_literal_eighteen, encode_distinct_literal_eleven,
-    encode_distinct_literal_fifteen, encode_distinct_literal_forty,
-    encode_distinct_literal_forty_eight, encode_distinct_literal_forty_five,
-    encode_distinct_literal_forty_four, encode_distinct_literal_forty_one,
-    encode_distinct_literal_forty_seven, encode_distinct_literal_forty_six,
-    encode_distinct_literal_forty_three, encode_distinct_literal_forty_two,
-    encode_distinct_literal_fourteen, encode_distinct_literal_nine,
-    encode_distinct_literal_nineteen, encode_distinct_literal_pair,
-    encode_distinct_literal_quad, encode_distinct_literal_quint,
-    encode_distinct_literal_seven, encode_distinct_literal_seventeen,
-    encode_distinct_literal_six, encode_distinct_literal_sixteen,
-    encode_distinct_literal_ten, encode_distinct_literal_thirteen,
-    encode_distinct_literal_thirty, encode_distinct_literal_thirty_eight,
-    encode_distinct_literal_thirty_five, encode_distinct_literal_thirty_four,
-    encode_distinct_literal_thirty_nine, encode_distinct_literal_thirty_one,
-    encode_distinct_literal_thirty_seven, encode_distinct_literal_thirty_six,
-    encode_distinct_literal_thirty_three, encode_distinct_literal_thirty_two,
-    encode_distinct_literal_triple, encode_distinct_literal_twelve,
-    encode_distinct_literal_twenty, encode_distinct_literal_twenty_eight,
-    encode_distinct_literal_twenty_five, encode_distinct_literal_twenty_four,
-    encode_distinct_literal_twenty_nine, encode_distinct_literal_twenty_one,
-    encode_distinct_literal_twenty_seven, encode_distinct_literal_twenty_six,
-    encode_distinct_literal_twenty_three, encode_distinct_literal_twenty_two,
-    encode_empty_void_function, encode_initial_zero_outputs,
-    encode_latest_byte_identity_trace, encode_rotated_byte_literal,
-    encode_successful_byte_echo, encode_successful_latest_byte_trace,
+    ByteEchoBridgeError, encode_bounded_static_literal_stream,
+    encode_discarded_getchar, encode_discarded_input_literal,
+    encode_distinct_literal_eight, encode_distinct_literal_eighteen,
+    encode_distinct_literal_eleven, encode_distinct_literal_fifteen,
+    encode_distinct_literal_forty, encode_distinct_literal_forty_eight,
+    encode_distinct_literal_forty_five, encode_distinct_literal_forty_four,
+    encode_distinct_literal_forty_one, encode_distinct_literal_forty_seven,
+    encode_distinct_literal_forty_six, encode_distinct_literal_forty_three,
+    encode_distinct_literal_forty_two, encode_distinct_literal_fourteen,
+    encode_distinct_literal_nine, encode_distinct_literal_nineteen,
+    encode_distinct_literal_pair, encode_distinct_literal_quad,
+    encode_distinct_literal_quint, encode_distinct_literal_seven,
+    encode_distinct_literal_seventeen, encode_distinct_literal_six,
+    encode_distinct_literal_sixteen, encode_distinct_literal_ten,
+    encode_distinct_literal_thirteen, encode_distinct_literal_thirty,
+    encode_distinct_literal_thirty_eight, encode_distinct_literal_thirty_five,
+    encode_distinct_literal_thirty_four, encode_distinct_literal_thirty_nine,
+    encode_distinct_literal_thirty_one, encode_distinct_literal_thirty_seven,
+    encode_distinct_literal_thirty_six, encode_distinct_literal_thirty_three,
+    encode_distinct_literal_thirty_two, encode_distinct_literal_triple,
+    encode_distinct_literal_twelve, encode_distinct_literal_twenty,
+    encode_distinct_literal_twenty_eight, encode_distinct_literal_twenty_five,
+    encode_distinct_literal_twenty_four, encode_distinct_literal_twenty_nine,
+    encode_distinct_literal_twenty_one, encode_distinct_literal_twenty_seven,
+    encode_distinct_literal_twenty_six, encode_distinct_literal_twenty_three,
+    encode_distinct_literal_twenty_two, encode_empty_void_function,
+    encode_initial_zero_outputs, encode_latest_byte_identity_trace,
+    encode_rotated_byte_literal, encode_successful_byte_echo,
+    encode_successful_latest_byte_trace,
     encode_zero_prefixed_latest_byte_trace, encode_zero_then_literal,
 };
 use crate::layout::{
     LinearLayout, LinearOpcode, LinearProfileIdentity, PaddedForwardStep,
-    admit_linear_layout, build_c23_nine_rotated_signed_output_source,
+    SavedSignedEffect, admit_linear_layout,
+    build_c23_double_signed_echo_with_discards_source,
+    build_c23_nine_rotated_signed_output_source,
+    build_c23_saved_signed_schedule_source,
+    build_c23_signed_echo_clusters_source,
+    build_c23_single_signed_echo_with_discards_source,
     build_second_input_eof_classified_first_echo_source,
     build_second_input_eof_classified_two_echo_source,
     build_second_input_guarded_third_read_source,
     encode_auto_padded_forward_layout, encode_linear_layout,
 };
 use crate::typed_adapter::typed::{
-    Instruction as TypedInstruction, ValueId as TypedValueId,
+    Instruction as TypedInstruction,
+    LocatedInstruction as TypedLocatedInstruction, Module as TypedModule,
+    ValueId as TypedValueId, canonical_module as canonical_typed_module,
 };
 use crate::typed_adapter::{
     CompiledTypedEcho, TypedEchoAdapterError,
+    compile_canonical_typed_bounded_static_literal_stream,
     compile_canonical_typed_discarded_getchar,
     compile_canonical_typed_discarded_input_literal,
     compile_canonical_typed_distinct_literal_eight,
@@ -248,6 +257,18 @@ const EMPTY_VOID_ARG: &str = "--empty-void";
 const DISCARDED_GETCHAR_ARG: &str = "--discarded-getchar";
 const DISCARDED_INPUT_LITERAL_ARG: &str = "--discarded-input-literal";
 const SIGNED_SECOND_ECHO_ARG: &str = "--signed-second-echo";
+const SAVED_SIGNED_BASE: SignedDoubleEffects = SignedDoubleEffects {
+    between: 0,
+    first: 0,
+    leading: 0,
+    second: 0,
+    trailing: 0,
+};
+
+const SIGNED_CLUSTER_ECHO_ARG: &str = "--signed-cluster-echo";
+const SIGNED_SAVED_ECHO_ARG: &str = "--signed-saved-echo";
+const SIGNED_DOUBLE_ECHO_ARG: &str = "--signed-double-echo";
+const SIGNED_SINGLE_ECHO_ARG: &str = "--signed-single-echo";
 const TWO_READ_EOF_BRANCH_ARG: &str = "--two-read-eof-branch";
 const TYPED_FILE_ARG: &str = "--typed-file";
 const TYPED_STDIN_ARG: &str = "--typed-stdin";
@@ -575,6 +596,10 @@ const LEGACY_LITERAL_MODES: &[LegacyLiteralMode] = &[
 // A single closed mode registry is shared by source selection and parsing.
 // The unprefixed canonical wire forms retain the strict adjacent-echo mode.
 const EFFECT_MODES: &[(&str, ByteTraceMode)] = &[
+    (
+        "--bounded-static-literal-stream",
+        ByteTraceMode::BoundedStaticLiteralStream,
+    ),
     (DISCARDED_GETCHAR_ARG, ByteTraceMode::DiscardedGetchar),
     (
         DISCARDED_INPUT_LITERAL_ARG,
@@ -597,7 +622,11 @@ const EFFECT_MODES: &[(&str, ByteTraceMode)] = &[
     (INITIAL_ZERO_OUTPUT_ARG, ByteTraceMode::InitialZero),
     (LATEST_BYTE_TRACE_ARG, ByteTraceMode::LatestRead),
     (SEEDED_BYTE_LITERAL_ARG, ByteTraceMode::RotatedLiteral),
+    (SIGNED_CLUSTER_ECHO_ARG, ByteTraceMode::SignedClusterEcho),
+    (SIGNED_DOUBLE_ECHO_ARG, ByteTraceMode::SignedDoubleEcho),
+    (SIGNED_SAVED_ECHO_ARG, ByteTraceMode::SignedSavedEcho),
     (SIGNED_SECOND_ECHO_ARG, ByteTraceMode::SignedSecondEcho),
+    (SIGNED_SINGLE_ECHO_ARG, ByteTraceMode::SignedSingleEcho),
     (TWO_READ_EOF_BRANCH_ARG, ByteTraceMode::TwoReadEofBranch),
     (
         ZERO_PREFIXED_BYTE_TRACE_ARG,
@@ -651,6 +680,7 @@ struct CommandSpec {
 #[derive(Clone, Copy, Debug)]
 enum ByteTraceMode {
     AdjacentEcho,
+    BoundedStaticLiteralStream,
     DiscardedGetchar,
     DiscardedInputLiteral,
     DistinctLiteralPair,
@@ -662,7 +692,11 @@ enum ByteTraceMode {
     LatestRead,
     LegacyLiteral(&'static LegacyLiteralMode),
     RotatedLiteral,
+    SignedClusterEcho,
+    SignedDoubleEcho,
+    SignedSavedEcho,
     SignedSecondEcho,
+    SignedSingleEcho,
     TwoReadEofBranch,
     ZeroPrefixedLatest,
     ZeroThenLiteral,
@@ -676,6 +710,9 @@ enum SuccessfulByteEffect {
 }
 
 enum SourceEffectWitness {
+    BoundedStaticLiteralStream {
+        bytes: Vec<u8>,
+    },
     DiscardedGetchar {
         reads: usize,
     },
@@ -705,12 +742,404 @@ enum SourceEffectWitness {
         byte: u8,
         outputs: usize,
     },
+    SignedClusterEcho(SignedClusterEffects),
+    SignedDoubleEcho(SignedDoubleEffects),
+    SignedSavedEcho(SavedSignedEffects),
     SignedSecondEcho,
+    SignedSingleEcho(SignedSingleEffects),
     SuccessfulByteTrace(Vec<SuccessfulByteEffect>),
     TwoReadEofBranch,
     ZeroThenLiteral {
         byte: u8,
     },
+}
+
+struct SignedDoubleCluster<'wire> {
+    discards: usize,
+    next_id: u32,
+    outputs: usize,
+    remainder: &'wire [TypedLocatedInstruction],
+}
+
+type SignedDoubleStage = (u32, u32, usize, u32, u32, u32, usize);
+type SignedClusterCounts = (usize, usize);
+type SignedCodeEffect = (u32, Option<u8>);
+type SignedConversion = (u32, u32, u32, u32, u32);
+type SignedDataWrite = (u32, u32, u32, u32);
+
+#[derive(Clone, Copy)]
+struct SignedDoubleEffects {
+    between: usize,
+    first: usize,
+    leading: usize,
+    second: usize,
+    trailing: usize,
+}
+
+impl SignedDoubleEffects {
+    fn admitted(self) -> bool {
+        (1..=3).contains(&self.first)
+            && (1..=16).contains(&self.second)
+            && self.leading <= 10
+            && self.between <= 6
+            && self.discarded().is_some_and(|count| count <= 16)
+    }
+
+    fn discarded(self) -> Option<usize> {
+        self.leading
+            .checked_add(self.between)?
+            .checked_add(self.trailing)
+    }
+
+    fn input_count(self) -> Option<usize> {
+        self.discarded()?.checked_add(2)
+    }
+
+    fn steps(self) -> Option<usize> {
+        163usize
+            .checked_add(self.second)?
+            .checked_add(self.trailing)
+    }
+}
+
+struct ExpectedSignedCluster {
+    address: u32,
+    conversion: u32,
+    first_rotation: u32,
+    output: u32,
+    read: u32,
+    reset: u32,
+    stride: usize,
+}
+
+impl ExpectedSignedCluster {
+    fn new(index: u32) -> Option<Self> {
+        let output = signed_cluster_output_position(index)?;
+        let previous = signed_cluster_output_position(index.checked_sub(1)?)?;
+        let stride = index.checked_mul(6)?.checked_add(3)?;
+        let conversion = output.checked_sub(2)?;
+        let read = conversion.checked_sub(stride)?;
+        Some(Self {
+            address: 7_174_485u32.checked_add(index.checked_mul(6)?)?,
+            conversion,
+            first_rotation: read.checked_sub(stride.checked_mul(9)?)?,
+            output,
+            read,
+            reset: previous.checked_add(17)?,
+            stride: usize::try_from(stride).ok()?,
+        })
+    }
+
+    fn opcode(
+        &self,
+        position: u32,
+        profile: &ProfileDescriptor,
+        (discards, output_end): (u32, u32),
+    ) -> u8 {
+        if position >= self.output && position < output_end {
+            return profile.output_instruction();
+        }
+        if position >= self.read.saturating_sub(discards)
+            && position <= self.read
+        {
+            return profile.input_instruction();
+        }
+        if [
+            self.reset,
+            self.reset.saturating_add(1),
+            self.read.saturating_add(1),
+            self.read.saturating_add(2),
+        ]
+        .contains(&position)
+        {
+            return b'j';
+        }
+        if [self.conversion, self.conversion.saturating_add(1)]
+            .contains(&position)
+        {
+            return b'p';
+        }
+        for rotation in (self.first_rotation..).step_by(self.stride).take(9) {
+            if position == rotation {
+                return b'*';
+            }
+            if [rotation.saturating_add(1), rotation.saturating_add(2)]
+                .contains(&position)
+            {
+                return b'j';
+            }
+        }
+        b'o'
+    }
+}
+
+// These are independently recovered from the typed effects, not from the
+// builder's route metadata.
+struct SignedClusterEffects {
+    clusters: Vec<(usize, usize)>,
+    trailing: usize,
+}
+
+impl SignedClusterEffects {
+    fn admitted(&self) -> bool {
+        let [(leading, first), later @ ..] = self.clusters.as_slice() else {
+            return false;
+        };
+        (3..=8).contains(&self.clusters.len())
+            && *leading <= 10
+            && (1..=3).contains(first)
+            && later.iter().all(|(discards, outputs)| {
+                *discards <= 6 && (1..=16).contains(outputs)
+            })
+            && self.discarded().is_some_and(|count| count <= 16)
+    }
+
+    fn discarded(&self) -> Option<usize> {
+        self.clusters
+            .iter()
+            .try_fold(self.trailing, |sum, (skipped, _)| {
+                sum.checked_add(*skipped)
+            })
+    }
+
+    const fn first_two(&self) -> Option<SignedDoubleEffects> {
+        let [(leading, first), (between, second), ..] =
+            self.clusters.as_slice()
+        else {
+            return None;
+        };
+        Some(SignedDoubleEffects {
+            between: *between,
+            first: *first,
+            leading: *leading,
+            second: *second,
+            trailing: 0,
+        })
+    }
+
+    fn halt(&self) -> Option<u32> {
+        let index = u32::try_from(self.clusters.len().checked_sub(1)?).ok()?;
+        let (_, outputs) = self.clusters.last()?;
+        signed_cluster_output_position(index)?
+            .checked_add(u32::try_from(*outputs).ok()?)?
+            .checked_add(u32::try_from(self.trailing).ok()?)
+    }
+
+    fn input_count(&self) -> Option<usize> {
+        self.discarded()?.checked_add(self.clusters.len())
+    }
+
+    fn steps(&self) -> Option<usize> {
+        usize::try_from(self.halt()?.checked_sub(87)?).ok()
+    }
+}
+
+#[derive(Clone, Copy)]
+struct SignedSingleEffects {
+    leading: usize,
+    outputs: usize,
+    trailing: usize,
+}
+
+impl SignedSingleEffects {
+    fn admitted(self) -> bool {
+        self.leading <= 10
+            && self.outputs != 0
+            && self
+                .leading
+                .checked_add(self.outputs)
+                .and_then(|count| count.checked_add(self.trailing))
+                .is_some_and(|count| count <= 16)
+    }
+
+    fn steps(self) -> Option<usize> {
+        64usize
+            .checked_add(self.outputs)?
+            .checked_add(self.trailing)
+    }
+}
+
+struct SavedSignedEffects {
+    effects: Vec<SavedSignedEffect>,
+    leading: usize,
+    between: usize,
+    first_outputs: usize,
+    reads: usize,
+}
+
+// Independently reconstruct the complete guest trace. Code before C250 is
+// the two conversion witness with optional first-read outputs. The tail moves
+// D to the next untouched 121, returns through the fixed pointer M122, and
+// selects a saved word. Every rotation must match its scalar trit oracle.
+struct SavedSignedCursor {
+    code: u32,
+    data_offset: u32,
+    reset_offset: u32,
+    selected: u8,
+}
+
+impl SavedSignedCursor {
+    fn convert(
+        &mut self,
+        trace: &mut SignedSingleTrace,
+        operand: u32,
+        accumulator: u32,
+    ) -> Result<u32, String> {
+        let result = checked_signed_echo_crazy(operand, accumulator)
+            .ok_or("saved signed conversion overflow")?;
+        let address = 7_174_485u32.saturating_add(self.data_offset);
+        trace.conversions.push((
+            self.code,
+            address,
+            operand,
+            accumulator,
+            result,
+        ));
+        if operand != result {
+            trace.changes.push((self.code, address, operand, result));
+        }
+        self.emit(trace, b'p');
+        self.data_offset = self.data_offset.saturating_add(1);
+        Ok(result)
+    }
+
+    fn emit(&mut self, trace: &mut SignedSingleTrace, opcode: u8) {
+        trace.code.push((self.code, Some(opcode)));
+        self.code = self.code.saturating_add(1);
+    }
+
+    fn read(
+        &mut self,
+        trace: &mut SignedSingleTrace,
+        profile: &ProfileDescriptor,
+        (index, byte): (u8, Option<u8>),
+    ) -> Result<(), String> {
+        let target = u32::from(index).saturating_mul(6);
+        let mut word = 7_174_404;
+        for _ in 0usize..9 {
+            word = self.rotate(trace, target, word)?;
+        }
+        trace.reads.push((
+            self.code,
+            byte.map_or(TraceInput::EndOfInput, TraceInput::Byte),
+        ));
+        self.emit(trace, profile.input_instruction());
+        self.data_offset = self.data_offset.saturating_add(1);
+        self.seek(trace, target)?;
+        let raw = byte.map_or_else(|| profile.eof_word(), u32::from);
+        let intermediate = self.convert(trace, word, raw)?;
+        let _: u32 = self.convert(trace, 121, intermediate)?;
+        self.selected = index;
+        Ok(())
+    }
+
+    fn rotate(
+        &mut self,
+        trace: &mut SignedSingleTrace,
+        target: u32,
+        word: u32,
+    ) -> Result<u32, String> {
+        self.seek(trace, target)?;
+        let rotated = rotate_saved_signed_word(word);
+        let effect = (
+            self.code,
+            7_174_485u32.saturating_add(target),
+            word,
+            rotated,
+        );
+        trace.rotations.push(effect);
+        if word != rotated {
+            trace.changes.push(effect);
+        }
+        self.emit(trace, b'*');
+        self.data_offset = target.saturating_add(1);
+        Ok(rotated)
+    }
+
+    fn seek(
+        &mut self,
+        trace: &mut SignedSingleTrace,
+        target: u32,
+    ) -> Result<(), String> {
+        let reset = (self.reset_offset..=self.reset_offset.saturating_add(24))
+            .step_by(6)
+            .find(|&offset| offset >= self.data_offset)
+            .ok_or("saved signed reset extent overflow")?;
+        for _ in self.data_offset..reset {
+            self.emit(trace, b'o');
+        }
+        self.emit(trace, b'j');
+        self.emit(trace, b'j');
+        for _ in 0..target {
+            self.emit(trace, b'o');
+        }
+        self.data_offset = target;
+        Ok(())
+    }
+
+    fn select(
+        &mut self,
+        trace: &mut SignedSingleTrace,
+        index: u8,
+        original: u32,
+    ) -> Result<(), String> {
+        let target = 1u32.saturating_add(u32::from(index).saturating_mul(6));
+        let mut word = original;
+        for _ in 0usize..15 {
+            word = self.rotate(trace, target, word)?;
+        }
+        self.selected = index;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Default, Eq, PartialEq)]
+struct SignedSingleTrace {
+    changes: Vec<SignedDataWrite>,
+    code: Vec<SignedCodeEffect>,
+    conversions: Vec<SignedConversion>,
+    reads: Vec<(u32, TraceInput)>,
+    rotations: Vec<SignedDataWrite>,
+    writes: Vec<(u32, u8)>,
+}
+
+impl SignedSingleTrace {
+    fn observe(&mut self, step: &ProfileStepTrace) {
+        let position = step.before.registers.code_pointer;
+        self.code.push((position, step.decoded));
+        if let Some(value) = step.input {
+            self.reads.push((position, value));
+        }
+        if let Some(value) = step.output {
+            self.writes.push((position, value));
+        }
+        if let Some(change) = step.memory_delta.data {
+            self.changes.push((
+                position,
+                change.address,
+                change.before,
+                change.after,
+            ));
+        }
+        if let Some(operand) = step.memory_reads.data {
+            match step.decoded {
+                Some(b'*') => self.rotations.push((
+                    position,
+                    operand.address,
+                    operand.value,
+                    step.after.registers.accumulator,
+                )),
+                Some(b'p') => self.conversions.push((
+                    position,
+                    operand.address,
+                    operand.value,
+                    step.before.registers.accumulator,
+                    step.after.registers.accumulator,
+                )),
+                _ => {},
+            }
+        }
+    }
 }
 
 type StageFile = (PathBuf, fs::File);
@@ -1661,12 +2090,19 @@ fn ternary_encoder(
                 "two-read EOF branch requires canonical typed IR",
             ));
         },
-        ByteTraceMode::SignedSecondEcho => {
+        ByteTraceMode::SignedClusterEcho
+        | ByteTraceMode::SignedDoubleEcho
+        | ByteTraceMode::SignedSavedEcho
+        | ByteTraceMode::SignedSecondEcho
+        | ByteTraceMode::SignedSingleEcho => {
             return Err(String::from(
-                "signed second echo requires canonical typed IR",
+                "signed echo requires canonical typed IR",
             ));
         },
         ByteTraceMode::AdjacentEcho => encode_successful_byte_echo,
+        ByteTraceMode::BoundedStaticLiteralStream => {
+            encode_bounded_static_literal_stream
+        },
         ByteTraceMode::DiscardedGetchar => encode_discarded_getchar,
         ByteTraceMode::DiscardedInputLiteral => encode_discarded_input_literal,
         ByteTraceMode::EmptyVoid => encode_empty_void_function,
@@ -1761,6 +2197,7 @@ fn small_literal_witness(
         ByteTraceMode::DistinctLiteralTriple => (3, "distinct-literal-triple"),
         ByteTraceMode::DistinctLiteralQuad => (4, "distinct-literal-quad"),
         ByteTraceMode::AdjacentEcho
+        | ByteTraceMode::BoundedStaticLiteralStream
         | ByteTraceMode::DiscardedGetchar
         | ByteTraceMode::DiscardedInputLiteral
         | ByteTraceMode::EmptyVoid
@@ -1769,7 +2206,11 @@ fn small_literal_witness(
         | ByteTraceMode::LatestRead
         | ByteTraceMode::LegacyLiteral(_)
         | ByteTraceMode::RotatedLiteral
+        | ByteTraceMode::SignedClusterEcho
+        | ByteTraceMode::SignedDoubleEcho
+        | ByteTraceMode::SignedSavedEcho
         | ByteTraceMode::SignedSecondEcho
+        | ByteTraceMode::SignedSingleEcho
         | ByteTraceMode::TwoReadEofBranch
         | ByteTraceMode::ZeroPrefixedLatest => {
             return Err(String::from("unsupported small literal witness"));
@@ -1839,11 +2280,43 @@ fn successful_byte_effects(
         .collect()
 }
 
+fn bounded_static_witness(
+    operations: &[TernaryOperation],
+) -> Result<SourceEffectWitness, String> {
+    let width = operations.as_chunks::<2>().0.len();
+    if !(7..=11).contains(&width) {
+        return Err(String::from("unsupported bounded static stream width"));
+    }
+    Ok(SourceEffectWitness::BoundedStaticLiteralStream {
+        bytes: checked_literal_witness(
+            operations,
+            width,
+            "bounded-static-literal-stream",
+        )?,
+    })
+}
+
+fn rotated_literal_witness(
+    operations: &[TernaryOperation],
+) -> Result<SourceEffectWitness, String> {
+    let [TernaryOperation::MaterializeU8 { scalar, .. }, ..] = operations
+    else {
+        return Err(String::from("missing seeded byte scalar"));
+    };
+    Ok(SourceEffectWitness::RotatedLiteral {
+        byte: scalar.bits(),
+        outputs: count_byte_outputs(operations),
+    })
+}
+
 fn source_effect_witness(
     mode: ByteTraceMode,
     operations: &[TernaryOperation],
 ) -> Result<Option<SourceEffectWitness>, String> {
     let witness = match mode {
+        ByteTraceMode::BoundedStaticLiteralStream => {
+            bounded_static_witness(operations)?
+        },
         ByteTraceMode::DiscardedInputLiteral => {
             return signed_literal_witness(operations);
         },
@@ -1858,17 +2331,7 @@ fn source_effect_witness(
             }
         },
         ByteTraceMode::EmptyVoid => SourceEffectWitness::EmptyVoid,
-        ByteTraceMode::RotatedLiteral => {
-            let [TernaryOperation::MaterializeU8 { scalar, .. }, ..] =
-                operations
-            else {
-                return Err(String::from("missing seeded byte scalar"));
-            };
-            SourceEffectWitness::RotatedLiteral {
-                byte: scalar.bits(),
-                outputs: count_byte_outputs(operations),
-            }
-        },
+        ByteTraceMode::RotatedLiteral => rotated_literal_witness(operations)?,
         ByteTraceMode::ZeroThenLiteral
         | ByteTraceMode::DistinctLiteralPair
         | ByteTraceMode::DistinctLiteralTriple
@@ -1896,7 +2359,12 @@ fn source_effect_witness(
                 mode, operations,
             ))
         },
-        ByteTraceMode::TwoReadEofBranch | ByteTraceMode::SignedSecondEcho => {
+        ByteTraceMode::TwoReadEofBranch
+        | ByteTraceMode::SignedClusterEcho
+        | ByteTraceMode::SignedDoubleEcho
+        | ByteTraceMode::SignedSavedEcho
+        | ByteTraceMode::SignedSecondEcho
+        | ByteTraceMode::SignedSingleEcho => {
             return Err(String::from("mode requires canonical typed IR"));
         },
     };
@@ -1905,10 +2373,18 @@ fn source_effect_witness(
 
 fn typed_compiler(mode: ByteTraceMode) -> Option<LegacyTypedCompiler> {
     let compiler: LegacyTypedCompiler = match mode {
-        ByteTraceMode::TwoReadEofBranch | ByteTraceMode::SignedSecondEcho => {
+        ByteTraceMode::TwoReadEofBranch
+        | ByteTraceMode::SignedClusterEcho
+        | ByteTraceMode::SignedDoubleEcho
+        | ByteTraceMode::SignedSavedEcho
+        | ByteTraceMode::SignedSecondEcho
+        | ByteTraceMode::SignedSingleEcho => {
             return None;
         },
         ByteTraceMode::AdjacentEcho => compile_canonical_typed_echo,
+        ByteTraceMode::BoundedStaticLiteralStream => {
+            compile_canonical_typed_bounded_static_literal_stream
+        },
         ByteTraceMode::DiscardedGetchar => {
             compile_canonical_typed_discarded_getchar
         },
@@ -1955,10 +2431,23 @@ fn verified_typed_bytes(
         ByteTraceMode::TwoReadEofBranch => {
             return verified_two_read_eof_branch(typed_bytes, profile);
         },
+        ByteTraceMode::SignedClusterEcho => {
+            return verified_signed_cluster_echo(typed_bytes, profile);
+        },
+        ByteTraceMode::SignedDoubleEcho => {
+            return verified_signed_double_echo(typed_bytes, profile);
+        },
+        ByteTraceMode::SignedSavedEcho => {
+            return verified_saved_signed_echo(typed_bytes, profile);
+        },
         ByteTraceMode::SignedSecondEcho => {
             return verified_signed_second_echo(typed_bytes, profile);
         },
+        ByteTraceMode::SignedSingleEcho => {
+            return verified_signed_single_echo(typed_bytes, profile);
+        },
         ByteTraceMode::AdjacentEcho
+        | ByteTraceMode::BoundedStaticLiteralStream
         | ByteTraceMode::DiscardedGetchar
         | ByteTraceMode::DiscardedInputLiteral
         | ByteTraceMode::EmptyVoid
@@ -2562,6 +3051,422 @@ fn admit_signed_second_echo(
     Ok(())
 }
 
+// Re-admit the typed SSA contract: discarded reads, one converted signed
+// read, a cluster of outputs of that same value, then discarded reads.
+fn signed_echo_instructions<'module>(
+    module: &'module TypedModule,
+    profile: &'static ProfileDescriptor,
+) -> Result<&'module [TypedLocatedInstruction], String> {
+    use crate::typed_adapter::typed::{Terminator, TypeDef, TypeId};
+    let [signed, signature, byte] = module.types() else {
+        return Err(String::from(
+            "signed single echo typed envelope disagrees",
+        ));
+    };
+    if module.abi_id() != "malbolge-c32-v1"
+        || module.target_profile() != profile.id()
+        || !module.globals().is_empty()
+        || !module.proof_obligations().is_empty()
+        || signed.id() != TypeId::new(0)
+        || *signed.definition() != TypeDef::I32
+        || signature.id() != TypeId::new(1)
+        || !matches!(signature.definition(), TypeDef::Function {
+            parameters, result: None, variadic: false,
+        } if parameters.is_empty())
+        || byte.id() != TypeId::new(2)
+        || *byte.definition() != TypeDef::U8
+    {
+        return Err(String::from(
+            "signed single echo typed envelope disagrees",
+        ));
+    }
+    let [function] = module.functions() else {
+        return Err(String::from("signed single echo function disagrees"));
+    };
+    let [block] = function.blocks() else {
+        return Err(String::from("signed single echo block disagrees"));
+    };
+    if function.name() != "emit"
+        || !function.parameters().is_empty()
+        || function.signature() != TypeId::new(1)
+        || function.entry() != block.id()
+        || !block.phis().is_empty()
+        || !matches!(block.terminator(), Terminator::Return { value: None })
+    {
+        return Err(String::from("signed single echo control disagrees"));
+    }
+    Ok(block.instructions())
+}
+
+fn admit_signed_single_echo(
+    canonical: &[u8],
+    profile: &'static ProfileDescriptor,
+) -> Result<SignedSingleEffects, String> {
+    let module = signed_echo_module(canonical)?;
+    signed_single_effect_count(signed_echo_instructions(&module, profile)?)
+}
+
+fn signed_echo_module(canonical: &[u8]) -> Result<TypedModule, String> {
+    canonical_typed_module(canonical)
+        .map_err(|error| format!("signed echo typed wire rejected: {error:?}"))
+}
+
+fn verified_signed_double_echo(
+    canonical: &[u8],
+    profile: &'static ProfileDescriptor,
+) -> Result<VerifiedSource, String> {
+    let module = signed_echo_module(canonical)?;
+    let effects = admit_signed_double_effects(signed_echo_instructions(
+        &module, profile,
+    )?)?;
+    let source = build_c23_double_signed_echo_with_discards_source(
+        profile,
+        effects.first,
+        effects.second,
+        (effects.leading, effects.between, effects.trailing),
+    )
+    .map_err(|error| {
+        format!("signed double echo physical layout: {error:?}")
+    })?;
+    Ok(VerifiedSource {
+        effect_witness: Some(SourceEffectWitness::SignedDoubleEcho(effects)),
+        source,
+        steps: effects.steps().ok_or("signed double echo step overflow")?,
+    })
+}
+
+fn signed_read_sequence(
+    reads: &[TypedLocatedInstruction],
+    first_id: u32,
+) -> bool {
+    use crate::typed_adapter::typed::ValueId;
+    reads.iter().enumerate().all(|(ordinal, entry)| {
+        u32::try_from(ordinal)
+            .ok()
+            .and_then(|offset| first_id.checked_add(offset))
+            .is_some_and(|id| {
+                is_signed_getchar(entry.instruction(), ValueId::new(id))
+            })
+    })
+}
+
+fn signed_double_cluster(
+    instructions: &[TypedLocatedInstruction],
+    first_id: u32,
+) -> Result<SignedDoubleCluster<'_>, String> {
+    use crate::typed_adapter::typed::{CastOp, Instruction, TypeId, ValueId};
+    let error = || String::from("signed double echo SSA effects disagree");
+    let split = instructions
+        .iter()
+        .position(|entry| {
+            matches!(entry.instruction(), Instruction::Cast { .. })
+        })
+        .ok_or_else(error)?;
+    let (reads, remaining) =
+        instructions.split_at_checked(split).ok_or_else(error)?;
+    let [cast, tail @ ..] = remaining else {
+        return Err(error());
+    };
+    let discards = reads.len().checked_sub(1).ok_or_else(error)?;
+    let read_id = first_id
+        .checked_add(u32::try_from(discards).map_err(|_error| error())?)
+        .ok_or_else(error)?;
+    let byte_id = read_id.checked_add(1).ok_or_else(error)?;
+    if !signed_read_sequence(reads, first_id)
+        || !matches!(cast.instruction(), Instruction::Cast {
+            operation: CastOp::Truncate, result, type_id, value,
+        } if *result == ValueId::new(byte_id) && *type_id == TypeId::new(2)
+            && *value == ValueId::new(read_id))
+    {
+        return Err(error());
+    }
+    let outputs = tail
+        .iter()
+        .take_while(|entry| {
+            matches!(entry.instruction(), Instruction::ByteOutput { value }
+            if *value == ValueId::new(byte_id))
+        })
+        .count();
+    Ok(SignedDoubleCluster {
+        discards,
+        next_id: byte_id.checked_add(1).ok_or_else(error)?,
+        outputs,
+        remainder: tail.get(outputs..).ok_or_else(error)?,
+    })
+}
+
+fn admit_signed_double_effects(
+    instructions: &[TypedLocatedInstruction],
+) -> Result<SignedDoubleEffects, String> {
+    let first = signed_double_cluster(instructions, 0)?;
+    let second = signed_double_cluster(first.remainder, first.next_id)?;
+    let effects = SignedDoubleEffects {
+        between: second.discards,
+        first: first.outputs,
+        leading: first.discards,
+        second: second.outputs,
+        trailing: second.remainder.len(),
+    };
+    if !effects.admitted()
+        || !signed_read_sequence(second.remainder, second.next_id)
+    {
+        return Err(String::from("signed double echo effect count disagrees"));
+    }
+    Ok(effects)
+}
+
+fn admit_signed_cluster_effects(
+    instructions: &[TypedLocatedInstruction],
+) -> Result<SignedClusterEffects, String> {
+    use crate::typed_adapter::typed::Instruction;
+    let error = || String::from("signed cluster echo effect count disagrees");
+    let mut remainder = instructions;
+    let mut next_id = 0u32;
+    let mut clusters = Vec::new();
+    while remainder
+        .iter()
+        .any(|entry| matches!(entry.instruction(), Instruction::Cast { .. }))
+    {
+        if clusters.len() >= 8 {
+            return Err(error());
+        }
+        let cluster = signed_double_cluster(remainder, next_id)?;
+        clusters.push((cluster.discards, cluster.outputs));
+        next_id = cluster.next_id;
+        remainder = cluster.remainder;
+    }
+    let effects = SignedClusterEffects {
+        clusters,
+        trailing: remainder.len(),
+    };
+    if !effects.admitted() || !signed_read_sequence(remainder, next_id) {
+        return Err(error());
+    }
+    Ok(effects)
+}
+
+fn verified_signed_cluster_echo(
+    canonical: &[u8],
+    profile: &'static ProfileDescriptor,
+) -> Result<VerifiedSource, String> {
+    let module = signed_echo_module(canonical)?;
+    let effects = admit_signed_cluster_effects(signed_echo_instructions(
+        &module, profile,
+    )?)?;
+    let (mut discards, outputs): (Vec<_>, Vec<_>) =
+        effects.clusters.iter().copied().unzip();
+    discards.push(effects.trailing);
+    let source =
+        build_c23_signed_echo_clusters_source(profile, &outputs, &discards)
+            .map_err(|error| {
+                format!("signed cluster echo physical layout: {error:?}")
+            })?;
+    let steps = effects.steps().ok_or("signed cluster echo step overflow")?;
+    Ok(VerifiedSource {
+        effect_witness: Some(SourceEffectWitness::SignedClusterEcho(effects)),
+        source,
+        steps,
+    })
+}
+
+fn saved_signed_read_pair(
+    read: &TypedLocatedInstruction,
+    cast: &TypedLocatedInstruction,
+    id: u32,
+) -> bool {
+    use crate::typed_adapter::typed::{CastOp, Instruction, TypeId, ValueId};
+    is_signed_getchar(read.instruction(), ValueId::new(id))
+        && matches!(cast.instruction(), Instruction::Cast {
+            operation: CastOp::Truncate, result, type_id, value,
+        } if *result == ValueId::new(id.saturating_add(1))
+            && *type_id == TypeId::new(2)
+            && *value == ValueId::new(id))
+}
+
+fn admit_saved_signed_effects(
+    mut instructions: &[TypedLocatedInstruction],
+) -> Result<SavedSignedEffects, String> {
+    use crate::typed_adapter::typed::{Instruction, ValueId};
+    let error = || String::from("saved signed echo SSA effects disagree");
+    let mut effects = Vec::new();
+    let mut reads = 0u8;
+    let mut next_id = 0u32;
+    let mut saved = Vec::new();
+    let mut leading = 0usize;
+    let mut between = 0usize;
+    let mut outputs = 0usize;
+    let mut first_outputs = 0usize;
+    let mut used = 0u16;
+    let mut retained = false;
+    while let Some((entry, rest)) = instructions.split_first() {
+        if let Instruction::ByteOutput { value } = entry.instruction() {
+            let index = saved
+                .iter()
+                .position(|id| id == value)
+                .and_then(|index| u8::try_from(index).ok())
+                .ok_or_else(error)?;
+            if reads == 1 && between != 0 {
+                return Err(error());
+            }
+            used |= 1u16.checked_shl(u32::from(index)).ok_or_else(error)?;
+            retained |= index.saturating_add(1) < reads;
+            outputs = outputs.saturating_add(1);
+            first_outputs =
+                first_outputs.saturating_add(usize::from(reads == 1));
+            effects.push(SavedSignedEffect::Output(index));
+            instructions = rest;
+        } else {
+            if let Some((cast, tail)) = rest.split_first()
+                && saved_signed_read_pair(entry, cast, next_id)
+            {
+                if reads >= 8 {
+                    return Err(error());
+                }
+                effects.push(SavedSignedEffect::Read);
+                saved.push(ValueId::new(next_id.saturating_add(1)));
+                next_id = next_id.saturating_add(2);
+                reads = reads.saturating_add(1);
+                instructions = tail;
+            } else if is_signed_getchar(
+                entry.instruction(),
+                ValueId::new(next_id),
+            ) {
+                match reads {
+                    0 if leading < 10 => leading += 1,
+                    1 if between < 6 => between += 1,
+                    _ => return Err(error()),
+                }
+                effects.push(SavedSignedEffect::Discard);
+                next_id = next_id.saturating_add(1);
+                instructions = rest;
+            } else {
+                return Err(error());
+            }
+        }
+    }
+    let all_used = 1u16
+        .checked_shl(u32::from(reads))
+        .ok_or_else(error)?
+        .saturating_sub(1);
+    if reads < 2
+        || outputs > 16
+        || first_outputs > 3
+        || !retained
+        || used != all_used
+    {
+        return Err(error());
+    }
+    Ok(SavedSignedEffects {
+        effects,
+        leading,
+        between,
+        first_outputs,
+        reads: usize::from(reads),
+    })
+}
+
+fn verified_saved_signed_echo(
+    canonical: &[u8],
+    profile: &'static ProfileDescriptor,
+) -> Result<VerifiedSource, String> {
+    let module = signed_echo_module(canonical)?;
+    let effects = admit_saved_signed_effects(signed_echo_instructions(
+        &module, profile,
+    )?)?;
+    let source =
+        build_c23_saved_signed_schedule_source(profile, &effects.effects)
+            .map_err(|error| {
+                format!("saved signed echo physical layout: {error:?}")
+            })?;
+    let steps = saved_signed_expected_trace(profile, &effects, &[])?
+        .code
+        .len();
+    Ok(VerifiedSource {
+        effect_witness: Some(SourceEffectWitness::SignedSavedEcho(effects)),
+        source,
+        steps,
+    })
+}
+
+fn signed_single_effect_count(
+    instructions: &[TypedLocatedInstruction],
+) -> Result<SignedSingleEffects, String> {
+    use crate::typed_adapter::typed::{CastOp, Instruction, TypeId, ValueId};
+    let error = || String::from("signed single echo SSA effects disagree");
+    let split = instructions
+        .iter()
+        .position(|entry| {
+            matches!(entry.instruction(), Instruction::Cast { .. })
+        })
+        .ok_or_else(error)?;
+    let (reads, remaining) =
+        instructions.split_at_checked(split).ok_or_else(error)?;
+    let [cast, tail @ ..] = remaining else {
+        return Err(error());
+    };
+    let leading = reads.len().checked_sub(1).ok_or_else(error)?;
+    let read_id = u32::try_from(leading).map_err(|_error| error())?;
+    let byte_id = read_id.checked_add(1).ok_or_else(error)?;
+    if !reads.iter().enumerate().all(|(ordinal, entry)| {
+        u32::try_from(ordinal).is_ok_and(|id| {
+            is_signed_getchar(entry.instruction(), ValueId::new(id))
+        })
+    }) || !matches!(cast.instruction(), Instruction::Cast {
+        operation: CastOp::Truncate, result, type_id, value,
+    } if *result == ValueId::new(byte_id)
+         && *type_id == TypeId::new(2) && *value == ValueId::new(read_id))
+    {
+        return Err(error());
+    }
+    let outputs = tail
+        .iter()
+        .take_while(|entry| {
+            matches!(entry.instruction(), Instruction::ByteOutput { value }
+            if *value == ValueId::new(byte_id))
+        })
+        .count();
+    let trailing = tail.get(outputs..).ok_or_else(error)?;
+    let effects = SignedSingleEffects {
+        leading,
+        outputs,
+        trailing: trailing.len(),
+    };
+    if !effects.admitted()
+        || !trailing.iter().enumerate().all(|(ordinal, entry)| {
+            u32::try_from(ordinal)
+                .ok()
+                .and_then(|index| byte_id.checked_add(1)?.checked_add(index))
+                .is_some_and(|id| {
+                    is_signed_getchar(entry.instruction(), ValueId::new(id))
+                })
+        })
+    {
+        return Err(error());
+    }
+    Ok(effects)
+}
+
+fn verified_signed_single_echo(
+    canonical: &[u8],
+    profile: &'static ProfileDescriptor,
+) -> Result<VerifiedSource, String> {
+    let effects = admit_signed_single_echo(canonical, profile)?;
+    let source = build_c23_single_signed_echo_with_discards_source(
+        profile,
+        effects.leading,
+        effects.outputs,
+        effects.trailing,
+    )
+    .map_err(|error| {
+        format!("signed single echo physical layout: {error:?}")
+    })?;
+    Ok(VerifiedSource {
+        effect_witness: Some(SourceEffectWitness::SignedSingleEcho(effects)),
+        source,
+        steps: effects.steps().ok_or("signed single echo step overflow")?,
+    })
+}
+
 fn verified_signed_second_echo(
     canonical: &[u8],
     profile: &'static ProfileDescriptor,
@@ -2725,6 +3630,876 @@ fn verify_signed_second_echo(
                 "signed second echo guest EOF or input trace disagrees",
             ));
         }
+    }
+    Ok(())
+}
+
+// Calculate the actual data operand's rotation history without using the
+// VM's rotate instruction implementation. A complete trace is checked,
+// including exact straight-line code addresses, every data write and every
+// input/output; there is no unstated input-dependent branch.
+#[expect(
+    clippy::integer_division_remainder_used,
+    reason = "independent ternary rotation oracle"
+)]
+fn signed_rotation_history(
+    positions: impl Iterator<Item = u32>,
+    address: u32,
+) -> Result<Vec<SignedDataWrite>, String> {
+    let mut expected = Vec::new();
+    let mut word = 7_174_404u32;
+    for code in positions {
+        let rotated = word
+            .checked_div(3)
+            .and_then(|high| {
+                high.checked_add((word % 3).checked_mul(4_782_969)?)
+            })
+            .ok_or("signed single echo rotation overflow")?;
+        expected.push((code, address, word, rotated));
+        word = rotated;
+    }
+    if word != 7_138_732 {
+        return Err(String::from(
+            "signed single echo rotation oracle disagrees",
+        ));
+    }
+    Ok(expected)
+}
+
+fn verify_signed_conversion_domain(
+    profile: &ProfileDescriptor,
+) -> Result<(), String> {
+    // Exhaust the independent signed conversion oracle over the complete
+    // C byte domain and the separate target EOF sentinel.
+    for input in once(None).chain((u8::MIN..=u8::MAX).map(Some)) {
+        let raw = input.map_or_else(|| profile.eof_word(), u32::from);
+        let intermediate = checked_signed_echo_crazy(7_138_732, raw)
+            .ok_or("signed single echo first crazy overflow")?;
+        let converted = checked_signed_echo_crazy(121, intermediate)
+            .ok_or("signed single echo second crazy overflow")?;
+        if converted & 0xff != u32::from(input.unwrap_or(255)) {
+            return Err(String::from(
+                "signed single echo complete byte domain disagrees",
+            ));
+        }
+    }
+    Ok(())
+}
+
+// Closed-form location independent of the builder's iterative route plan.
+// There are 66k+51 code cells between the outputs of clusters k-1 and k.
+fn signed_cluster_output_position(index: u32) -> Option<u32> {
+    if !(1..=7).contains(&index) {
+        return None;
+    }
+    let square_sum =
+        index.checked_mul(index.checked_add(1)?)?.checked_div(2)?;
+    250u32
+        .checked_add(square_sum.checked_sub(1)?.checked_mul(66)?)?
+        .checked_add(index.checked_sub(1)?.checked_mul(51)?)
+}
+
+fn signed_double_code(
+    profile: &ProfileDescriptor,
+    effects: SignedDoubleEffects,
+) -> Result<Vec<SignedCodeEffect>, String> {
+    let extent = |start: u32, count: usize| {
+        start
+            .checked_add(
+                u32::try_from(count).map_err(|error| error.to_string())?,
+            )
+            .ok_or_else(|| String::from("signed double echo extent overflow"))
+    };
+    let leading_end = extent(16, effects.leading)?;
+    let first_end = extent(66, effects.first)?;
+    let between_end = extent(233, effects.between)?;
+    let second_end = extent(250, effects.second)?;
+    let halt = extent(second_end, effects.trailing)?;
+    Ok((0..70)
+        .chain(158..=halt)
+        .map(|position| {
+            let opcode = match position {
+                13 | 15 | 33 | 62 | 63 | 240 | 241 => b'j',
+                14 | 64 | 65 | 248 | 249 => b'p',
+                61 | 239 => profile.input_instruction(),
+                69 => b'i',
+                _ if position == halt => b'v',
+                66..=68 if position < first_end => profile.output_instruction(),
+                16..=25 if position < leading_end => {
+                    profile.input_instruction()
+                },
+                233..=238 if position < between_end => {
+                    profile.input_instruction()
+                },
+                250.. if position < second_end => profile.output_instruction(),
+                250.. if position < halt => profile.input_instruction(),
+                34..=60 => {
+                    if (34..=58).step_by(3).any(|start| start == position) {
+                        b'*'
+                    } else {
+                        b'j'
+                    }
+                },
+                158..=238 => signed_double_second_rotation_opcode(position),
+                _ => b'o',
+            };
+            (position, Some(opcode))
+        })
+        .collect())
+}
+
+fn signed_double_second_rotation_opcode(position: u32) -> u8 {
+    if (158..=230).step_by(9).any(|start| start == position) {
+        b'*'
+    } else if (159..=231)
+        .step_by(9)
+        .chain((160..=232).step_by(9))
+        .any(|jump| jump == position)
+    {
+        b'j'
+    } else {
+        b'o'
+    }
+}
+
+fn signed_double_expected_trace(
+    profile: &ProfileDescriptor,
+    input: &[u8],
+    effects: SignedDoubleEffects,
+) -> Result<SignedSingleTrace, String> {
+    let pointer = (14, 122, 71, 0, 7_174_484);
+    let code = signed_double_code(profile, effects)?;
+    let reads = code
+        .iter()
+        .filter_map(|&(position, opcode)| {
+            (opcode == Some(profile.input_instruction())).then_some(position)
+        })
+        .enumerate()
+        .map(|(index, position)| {
+            (
+                position,
+                input
+                    .get(index)
+                    .copied()
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+            )
+        })
+        .collect();
+    let mut trace = SignedSingleTrace {
+        changes: vec![(14, 122, 71, 7_174_484)],
+        code,
+        conversions: vec![pointer],
+        reads,
+        ..SignedSingleTrace::default()
+    };
+    let stages = [
+        (
+            7_174_485u32,
+            34u32,
+            3usize,
+            64u32,
+            65u32,
+            66u32,
+            effects.first,
+        ),
+        (7_174_491, 158, 9, 248, 249, 250, effects.second),
+    ];
+    let second_index = effects
+        .leading
+        .checked_add(effects.between)
+        .and_then(|index| index.checked_add(1))
+        .ok_or("signed double echo input index overflow")?;
+    for (stage, index) in
+        stages.into_iter().zip([effects.leading, second_index])
+    {
+        append_signed_double_stage(
+            &mut trace,
+            profile,
+            stage,
+            input.get(index).copied(),
+        )?;
+    }
+    Ok(trace)
+}
+
+fn append_signed_double_stage(
+    trace: &mut SignedSingleTrace,
+    profile: &ProfileDescriptor,
+    stage: SignedDoubleStage,
+    byte: Option<u8>,
+) -> Result<(), String> {
+    let (address, start, stride, first, second, output, count) = stage;
+    let raw = byte.map_or_else(|| profile.eof_word(), u32::from);
+    let intermediate = checked_signed_echo_crazy(7_138_732, raw)
+        .ok_or("signed double echo first conversion overflow")?;
+    let converted = checked_signed_echo_crazy(121, intermediate)
+        .ok_or("signed double echo second conversion overflow")?;
+    let rotations =
+        signed_rotation_history((start..).step_by(stride).take(9), address)?;
+    trace.changes.extend(
+        rotations
+            .iter()
+            .copied()
+            .filter(|(_, _, before, after)| before != after),
+    );
+    trace.rotations.extend(rotations);
+    let adjacent = address
+        .checked_add(1)
+        .ok_or("signed double echo address overflow")?;
+    trace.changes.extend(
+        [
+            (first, address, 7_138_732, intermediate),
+            (second, adjacent, 121, converted),
+        ]
+        .into_iter()
+        .filter(|(_, _, before, after)| before != after),
+    );
+    trace.conversions.extend([
+        (first, address, 7_138_732, raw, intermediate),
+        (second, adjacent, 121, intermediate, converted),
+    ]);
+    let end = output
+        .checked_add(u32::try_from(count).map_err(|error| error.to_string())?)
+        .ok_or("signed double echo output extent overflow")?;
+    trace
+        .writes
+        .extend((output..end).map(|position| (position, byte.unwrap_or(255))));
+    Ok(())
+}
+
+#[expect(
+    clippy::integer_division_remainder_used,
+    reason = "independent scalar N15 rotation oracle"
+)]
+fn rotate_saved_signed_word(word: u32) -> u32 {
+    word.checked_div(3)
+        .unwrap_or(0)
+        .saturating_add((word % 3).saturating_mul(4_782_969))
+}
+
+fn saved_signed_expected_trace(
+    profile: &ProfileDescriptor,
+    effects: &SavedSignedEffects,
+    input: &[u8],
+) -> Result<SignedSingleTrace, String> {
+    let mut trace =
+        signed_double_expected_trace(profile, input, SignedDoubleEffects {
+            first: effects.first_outputs,
+            leading: effects.leading,
+            between: effects.between,
+            ..SAVED_SIGNED_BASE
+        })?;
+    let _: SignedCodeEffect =
+        trace.code.pop().ok_or("missing saved input halt")?;
+    let mut cursor = SavedSignedCursor {
+        code: 250,
+        data_offset: 8,
+        reset_offset: u32::try_from(effects.reads)
+            .map_err(|error| error.to_string())?
+            .saturating_mul(6)
+            .saturating_add(1),
+        selected: 1,
+    };
+    let mut next_read = 2u8;
+    let prefix = effects.leading.saturating_add(effects.between);
+    for effect in effects.effects.iter().skip(
+        prefix
+            .saturating_add(effects.first_outputs)
+            .saturating_add(2),
+    ) {
+        match *effect {
+            SavedSignedEffect::Read => {
+                cursor.read(
+                    &mut trace,
+                    profile,
+                    (
+                        next_read,
+                        input
+                            .get(prefix.saturating_add(usize::from(next_read)))
+                            .copied(),
+                    ),
+                )?;
+                next_read = next_read.saturating_add(1);
+            },
+            SavedSignedEffect::Discard => {
+                return Err(String::from(
+                    "unexpected saved signed tail discard",
+                ));
+            },
+            SavedSignedEffect::Output(index) => {
+                let ordinal = if index == 0 {
+                    effects.leading
+                } else {
+                    prefix.saturating_add(usize::from(index))
+                };
+                let byte = input.get(ordinal).copied();
+                if cursor.selected != index {
+                    let raw =
+                        byte.map_or_else(|| profile.eof_word(), u32::from);
+                    let intermediate =
+                        checked_signed_echo_crazy(7_138_732, raw)
+                            .ok_or("saved signed first conversion overflow")?;
+                    let word = checked_signed_echo_crazy(121, intermediate)
+                        .ok_or("saved signed second conversion overflow")?;
+                    cursor.select(&mut trace, index, word)?;
+                }
+                trace.writes.push((cursor.code, byte.unwrap_or(255)));
+                cursor.emit(&mut trace, profile.output_instruction());
+                cursor.data_offset = cursor.data_offset.saturating_add(1);
+            },
+        }
+    }
+    cursor.emit(&mut trace, b'v');
+    Ok(trace)
+}
+
+fn saved_signed_inputs(effects: &SavedSignedEffects) -> Vec<Vec<u8>> {
+    if effects.reads == 2 {
+        return signed_double_echo_inputs(SignedDoubleEffects {
+            leading: effects.leading,
+            between: effects.between,
+            ..SAVED_SIGNED_BASE
+        })
+        .into();
+    }
+    let pattern = [0, 255, 128, 127, 1, 254, 42, 17, 90];
+    let reads = effects
+        .reads
+        .saturating_add(effects.leading)
+        .saturating_add(effects.between);
+    let mut inputs = Vec::new();
+    for length in 0..=reads.saturating_add(1) {
+        inputs.push(pattern.iter().copied().cycle().take(length).collect());
+    }
+    inputs.push(
+        pattern
+            .into_iter()
+            .rev()
+            .cycle()
+            .take(reads.saturating_add(1))
+            .collect(),
+    );
+    inputs
+}
+
+fn verify_saved_signed_echo(
+    profile: &'static ProfileDescriptor,
+    artifact: &VerifiedSource,
+    effects: &SavedSignedEffects,
+) -> Result<(), String> {
+    let geometry = saved_signed_expected_trace(profile, effects, &[])?;
+    let halt = geometry.code.last().ok_or("missing saved signed halt")?.0;
+    let extent = usize::try_from(halt).map_err(|error| error.to_string())?;
+    let length = artifact.source.len();
+    if geometry.code.len() != artifact.steps
+        || length < 467
+        || length <= extent.saturating_add(2)
+        || length.saturating_sub(467).checked_rem(282) != Some(0)
+        || !artifact.source.ends_with(b"Iy")
+    {
+        return Err(String::from("saved signed echo geometry disagrees"));
+    }
+    verify_signed_conversion_domain(profile)?;
+    let loaded =
+        ProfileMachine::from_source(profile, &artifact.source, Vec::new())
+            .map_err(|error| format!("saved signed echo VM load: {error:?}"))?;
+    for index in 0..effects.reads {
+        let address = 7_174_485usize.saturating_add(index.saturating_mul(6));
+        if loaded.memory().get(address..address.saturating_add(2))
+            != Some(&[7_174_404, 121])
+        {
+            return Err(String::from(
+                "saved signed echo virgin operands disagree",
+            ));
+        }
+    }
+    for input in saved_signed_inputs(effects) {
+        let expected = saved_signed_expected_trace(profile, effects, &input)?;
+        verify_signed_expected_trace(
+            &loaded,
+            artifact,
+            &expected,
+            (
+                &input,
+                effects
+                    .reads
+                    .saturating_add(effects.leading)
+                    .saturating_add(effects.between),
+            ),
+        )?;
+    }
+    Ok(())
+}
+
+fn verify_signed_double_echo(
+    profile: &'static ProfileDescriptor,
+    artifact: &VerifiedSource,
+    effects: SignedDoubleEffects,
+) -> Result<(), String> {
+    if !effects.admitted()
+        || Some(artifact.steps) != effects.steps()
+        || artifact.source.len() != 467
+        || artifact.source.get(465..467) != Some(b"Iy".as_slice())
+    {
+        return Err(String::from("signed double echo geometry disagrees"));
+    }
+    verify_signed_conversion_domain(profile)?;
+    let loaded =
+        ProfileMachine::from_source(profile, &artifact.source, Vec::new())
+            .map_err(|error| {
+                format!("signed double echo VM load: {error:?}")
+            })?;
+    for address in [7_174_485usize, 7_174_491] {
+        if loaded.memory().get(address..address.saturating_add(2))
+            != Some(&[7_174_404, 121])
+        {
+            return Err(String::from(
+                "signed double echo virgin operands disagree",
+            ));
+        }
+    }
+    for input in signed_double_echo_inputs(effects) {
+        verify_signed_double_trace(&loaded, artifact, effects, &input)?;
+    }
+    Ok(())
+}
+
+fn signed_double_echo_inputs(effects: SignedDoubleEffects) -> [Vec<u8>; 8] {
+    let prefix = vec![42; effects.leading];
+    let middle = vec![17; effects.between];
+    let suffix = vec![90; effects.trailing.saturating_add(1)];
+    let single = |value| [prefix.as_slice(), &[value]].concat();
+    let both = |first, second, tail: &[u8]| {
+        [
+            prefix.as_slice(),
+            &[first],
+            middle.as_slice(),
+            &[second],
+            tail,
+        ]
+        .concat()
+    };
+    [
+        Vec::new(),
+        prefix.clone(),
+        single(0),
+        single(255),
+        both(0, 128, &[]),
+        both(128, 0, &suffix),
+        both(127, 255, &[]),
+        both(255, 1, &suffix),
+    ]
+}
+
+fn verify_signed_double_trace(
+    loaded: &ProfileMachine,
+    artifact: &VerifiedSource,
+    effects: SignedDoubleEffects,
+    input: &[u8],
+) -> Result<(), String> {
+    let expected =
+        signed_double_expected_trace(loaded.profile(), input, effects)?;
+    let count = effects
+        .input_count()
+        .ok_or("signed double echo input count overflow")?;
+    verify_signed_expected_trace(loaded, artifact, &expected, (input, count))
+}
+
+fn verify_signed_expected_trace(
+    loaded: &ProfileMachine,
+    artifact: &VerifiedSource,
+    expected: &SignedSingleTrace,
+    (input, input_count): (&[u8], usize),
+) -> Result<(), String> {
+    use malbolge::ProfileRegisters;
+    let profile = loaded.profile();
+    let mut vm = ProfileMachine::from_state(
+        profile,
+        loaded.memory().to_vec(),
+        input.to_vec(),
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| format!("signed double echo VM copy: {error:?}"))?;
+    let mut actual = SignedSingleTrace::default();
+    let outcome = vm
+        .run_traced(artifact.steps, &mut |step| actual.observe(step))
+        .map_err(|error| {
+            format!("signed double echo VM execution: {error:?}")
+        })?;
+    if !matches!(outcome, RunOutcome::Terminated {
+        reason: Termination::HaltInstruction,
+        steps,
+    } if steps == artifact.steps)
+        || &actual != expected
+        || vm.input_consumed() != input.len().min(input_count)
+        || !vm
+            .output()
+            .iter()
+            .copied()
+            .eq(expected.writes.iter().map(|&(_, byte)| byte))
+    {
+        return Err(format!(
+            "signed double echo normative trace disagrees: {actual:?}"
+        ));
+    }
+    Ok(())
+}
+
+fn append_expected_signed_cluster(
+    trace: &mut SignedSingleTrace,
+    profile: &ProfileDescriptor,
+    (cluster, (discards, outputs)): (
+        &ExpectedSignedCluster,
+        SignedClusterCounts,
+    ),
+    input: &[u8],
+) -> Result<(), String> {
+    let start = trace
+        .code
+        .last()
+        .ok_or("missing preceding code")?
+        .0
+        .checked_add(1)
+        .ok_or("code overflow")?;
+    let output_end = cluster
+        .output
+        .checked_add(u32::try_from(outputs).map_err(|error| error.to_string())?)
+        .ok_or("output overflow")?;
+    let skipped = u32::try_from(discards).map_err(|error| error.to_string())?;
+    let first_read =
+        cluster.read.checked_sub(skipped).ok_or("read overflow")?;
+    let preceding_reads = trace.reads.len();
+    trace.code.extend((start..output_end).map(|position| {
+        (
+            position,
+            Some(cluster.opcode(position, profile, (skipped, output_end))),
+        )
+    }));
+    for position in first_read..=cluster.read {
+        let value = input
+            .get(trace.reads.len())
+            .copied()
+            .map_or(TraceInput::EndOfInput, TraceInput::Byte);
+        trace.reads.push((position, value));
+    }
+    let live_input = preceding_reads
+        .checked_add(discards)
+        .ok_or("input index overflow")?;
+    append_signed_double_stage(
+        trace,
+        profile,
+        (
+            cluster.address,
+            cluster.first_rotation,
+            cluster.stride,
+            cluster.conversion,
+            cluster
+                .conversion
+                .checked_add(1)
+                .ok_or("conversion overflow")?,
+            cluster.output,
+            outputs,
+        ),
+        input.get(live_input).copied(),
+    )
+}
+
+fn signed_cluster_expected_trace(
+    profile: &ProfileDescriptor,
+    effects: &SignedClusterEffects,
+    input: &[u8],
+) -> Result<SignedSingleTrace, String> {
+    let first_two = effects
+        .first_two()
+        .ok_or("missing first two signed clusters")?;
+    let mut trace = signed_double_expected_trace(profile, input, first_two)?;
+    // The two-cluster layout ends with a halt; the generalized schedule
+    // instead traverses the fresh continuation from that position.
+    let _: SignedCodeEffect = trace.code.pop().ok_or("missing first halt")?;
+    for (index, counts) in effects.clusters.iter().copied().enumerate().skip(2)
+    {
+        let ordinal =
+            u32::try_from(index).map_err(|error| error.to_string())?;
+        let cluster = ExpectedSignedCluster::new(ordinal)
+            .ok_or("cluster geometry overflow")?;
+        append_expected_signed_cluster(
+            &mut trace,
+            profile,
+            (&cluster, counts),
+            input,
+        )?;
+    }
+    let halt = effects.halt().ok_or("missing cluster halt")?;
+    let start = trace
+        .code
+        .last()
+        .ok_or("missing final output")?
+        .0
+        .checked_add(1)
+        .ok_or("code overflow")?;
+    for position in start..halt {
+        let value = input
+            .get(trace.reads.len())
+            .copied()
+            .map_or(TraceInput::EndOfInput, TraceInput::Byte);
+        trace.reads.push((position, value));
+        trace
+            .code
+            .push((position, Some(profile.input_instruction())));
+    }
+    trace.code.push((halt, Some(b'v')));
+    Ok(trace)
+}
+
+fn verify_signed_cluster_echo(
+    profile: &'static ProfileDescriptor,
+    artifact: &VerifiedSource,
+    effects: &SignedClusterEffects,
+) -> Result<(), String> {
+    let halt = usize::try_from(effects.halt().ok_or("missing cluster halt")?)
+        .map_err(|error| error.to_string())?;
+    let length = artifact.source.len();
+    if !effects.admitted()
+        || effects.steps() != Some(artifact.steps)
+        || length < 467
+        || length <= halt.saturating_add(2)
+        || length.saturating_sub(467).checked_rem(282) != Some(0)
+        || !artifact.source.ends_with(b"Iy")
+    {
+        return Err(String::from("signed cluster echo geometry disagrees"));
+    }
+    verify_signed_conversion_domain(profile)?;
+    let loaded =
+        ProfileMachine::from_source(profile, &artifact.source, Vec::new())
+            .map_err(|error| {
+                format!("signed cluster echo VM load: {error:?}")
+            })?;
+    for index in 0..effects.clusters.len() {
+        let address = 7_174_485usize.saturating_add(index.saturating_mul(6));
+        if loaded.memory().get(address..address.saturating_add(2))
+            != Some(&[7_174_404, 121])
+        {
+            return Err(String::from(
+                "signed cluster echo virgin operands disagree",
+            ));
+        }
+    }
+    let count = effects
+        .input_count()
+        .ok_or("signed cluster input count overflow")?;
+    let pattern: Vec<u8> = [0, 255, 128, 127, 1, 254, 42]
+        .into_iter()
+        .cycle()
+        .take(count.saturating_add(1))
+        .collect();
+    // Every EOF boundary, including discarded inputs, is physically replayed.
+    for prefix_len in 0..=pattern.len() {
+        let input = pattern
+            .get(..prefix_len)
+            .ok_or("signed cluster input extent")?;
+        let expected = signed_cluster_expected_trace(profile, effects, input)?;
+        verify_signed_expected_trace(
+            &loaded,
+            artifact,
+            &expected,
+            (input, count),
+        )?;
+    }
+    let reversed: Vec<_> = pattern.into_iter().rev().collect();
+    let expected = signed_cluster_expected_trace(profile, effects, &reversed)?;
+    verify_signed_expected_trace(
+        &loaded,
+        artifact,
+        &expected,
+        (&reversed, count),
+    )
+}
+
+fn verify_signed_single_echo(
+    profile: &'static ProfileDescriptor,
+    artifact: &VerifiedSource,
+    effects: SignedSingleEffects,
+) -> Result<(), String> {
+    if !effects.admitted()
+        || Some(artifact.steps) != effects.steps()
+        || artifact.source.len() != 91
+        || artifact.source.get(89..91) != Some(b"Iy".as_slice())
+    {
+        return Err(String::from(
+            "signed single echo physical geometry disagrees",
+        ));
+    }
+    let rotations = signed_rotation_history((11u32..56).step_by(5), 125)?;
+    verify_signed_conversion_domain(profile)?;
+    let loaded =
+        ProfileMachine::from_source(profile, &artifact.source, Vec::new())
+            .map_err(|error| {
+                format!("signed single echo VM load: {error:?}")
+            })?;
+    if loaded.memory().get(125..127) != Some(&[7_174_404, 121]) {
+        return Err(String::from(
+            "signed single echo loader operands disagree",
+        ));
+    }
+    for input in signed_single_echo_inputs(effects) {
+        verify_signed_single_echo_trace(
+            artifact,
+            &loaded,
+            (&rotations, effects),
+            &input,
+        )?;
+    }
+    Ok(())
+}
+
+fn signed_single_echo_inputs(effects: SignedSingleEffects) -> [Vec<u8>; 7] {
+    let prefix = vec![42; effects.leading];
+    let stream = |tail: &[u8]| {
+        prefix
+            .iter()
+            .copied()
+            .chain(tail.iter().copied())
+            .collect::<Vec<_>>()
+    };
+    let complete = once(255u8)
+        .chain((0..=u8::MAX).take(effects.trailing.saturating_add(1)))
+        .collect::<Vec<_>>();
+    let before_eof = if effects.leading == 0 {
+        vec![42, 0, 255]
+    } else {
+        prefix.clone()
+    };
+    [
+        vec![],
+        before_eof,
+        stream(&[0]),
+        stream(&[1]),
+        stream(&[128, 0, 255]),
+        stream(&[255]),
+        stream(&complete),
+    ]
+}
+
+fn signed_single_expected_code(
+    profile: &'static ProfileDescriptor,
+    leading: u32,
+    write_end: u32,
+    halt: u32,
+) -> Vec<SignedCodeEffect> {
+    (0..=halt)
+        .map(|position| {
+            let opcode = match position {
+                10 | 12 | 17 | 22 | 27 | 32 | 37 | 42 | 47 | 52 | 57 => b'j',
+                11 | 16 | 21 | 26 | 31 | 36 | 41 | 46 | 51 => b'*',
+                56 => profile.input_instruction(),
+                61 | 62 => b'p',
+                _ if position == halt => b'v',
+                _ if position < leading => profile.input_instruction(),
+                63.. if position < write_end => profile.output_instruction(),
+                63.. => profile.input_instruction(),
+                _ => b'o',
+            };
+            (position, Some(opcode))
+        })
+        .collect()
+}
+
+fn signed_single_expected_trace(
+    profile: &'static ProfileDescriptor,
+    effects: SignedSingleEffects,
+    rotations: &[SignedDataWrite],
+    input: &[u8],
+) -> Result<SignedSingleTrace, String> {
+    let first = input.get(effects.leading).copied();
+    let raw = first.map_or_else(|| profile.eof_word(), u32::from);
+    let intermediate = checked_signed_echo_crazy(7_138_732, raw)
+        .ok_or("signed single echo invalid first conversion")?;
+    let converted = checked_signed_echo_crazy(121, intermediate)
+        .ok_or("signed single echo invalid second conversion")?;
+    let halt = effects
+        .steps()
+        .and_then(|steps| steps.checked_sub(1))
+        .and_then(|steps| u32::try_from(steps).ok())
+        .ok_or("invalid echo steps")?;
+    let leading =
+        u32::try_from(effects.leading).map_err(|error| error.to_string())?;
+    let write_end = 63u32
+        .checked_add(
+            u32::try_from(effects.outputs)
+                .map_err(|error| error.to_string())?,
+        )
+        .ok_or("signed output address overflow")?;
+    let reads = (0..leading)
+        .chain(once(56))
+        .chain(write_end..halt)
+        .enumerate()
+        .map(|(index, position)| {
+            (
+                position,
+                input
+                    .get(index)
+                    .copied()
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+            )
+        })
+        .collect();
+    Ok(SignedSingleTrace {
+        changes: rotations
+            .iter()
+            .copied()
+            .chain([
+                (61, 125, 7_138_732, intermediate),
+                (62, 126, 121, converted),
+            ])
+            .filter(|(_, _, before, after)| before != after)
+            .collect(),
+        code: signed_single_expected_code(profile, leading, write_end, halt),
+        conversions: vec![
+            (61, 125, 7_138_732, raw, intermediate),
+            (62, 126, 121, intermediate, converted),
+        ],
+        reads,
+        rotations: rotations.to_vec(),
+        writes: (63..write_end)
+            .map(|position| (position, first.unwrap_or(255)))
+            .collect(),
+    })
+}
+
+fn verify_signed_single_echo_trace(
+    artifact: &VerifiedSource,
+    loaded: &ProfileMachine,
+    (rotations, effects): (&[SignedDataWrite], SignedSingleEffects),
+    input: &[u8],
+) -> Result<(), String> {
+    use malbolge::ProfileRegisters;
+    let profile = loaded.profile();
+    let first = input.get(effects.leading).copied();
+    let expected =
+        signed_single_expected_trace(profile, effects, rotations, input)?;
+    let mut vm = ProfileMachine::from_state(
+        profile,
+        loaded.memory().to_vec(),
+        input.to_vec(),
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| format!("signed single echo VM copy: {error:?}"))?;
+    let mut actual = SignedSingleTrace::default();
+    let outcome = vm
+        .run_traced(artifact.steps, &mut |step| actual.observe(step))
+        .map_err(|error| {
+            format!("signed single echo VM execution: {error:?}")
+        })?;
+    if !matches!(outcome, RunOutcome::Terminated {
+        reason: Termination::HaltInstruction, steps,
+    } if steps == artifact.steps)
+        || actual != expected
+        || vm.input_consumed() != input.len().min(expected.reads.len())
+        || vm.output() != vec![first.unwrap_or(255); effects.outputs]
+    {
+        return Err(String::from(
+            "signed single echo normative trace disagrees",
+        ));
     }
     Ok(())
 }
@@ -3135,10 +4910,10 @@ fn valid_disjoint_scratch_relocation(
         && !previous.contains(&Some(operand))
 }
 
-fn validate_scratch_writes<const N: usize>(
+fn validate_scratch_writes(
     layout: &LinearLayout,
     shape: &ScratchShape<'_>,
-    expected: &[u8; N],
+    expected: &[u8],
     steps: usize,
 ) -> Result<(), String> {
     let writes = layout
@@ -3184,11 +4959,12 @@ fn validate_scratch_writes<const N: usize>(
     Ok(())
 }
 
-fn verify_source_scratch_literal_stream<const N: usize>(
+fn verify_source_scratch_literal_stream(
     profile: &'static ProfileDescriptor,
     artifact: &VerifiedSource,
-    expected: [u8; N],
+    expected: &[u8],
 ) -> Result<(), String> {
+    let width = expected.len();
     let decoded = decode_literal_source(
         &artifact.source,
         "source-scratch guest decode disagrees",
@@ -3209,8 +4985,8 @@ fn verify_source_scratch_literal_stream<const N: usize>(
         .filter_map(|(offset, &opcode)| (opcode == b'j').then_some(offset))
         .collect::<Vec<_>>();
     let output = profile.output_instruction();
-    let revisits = scratch_revisit_shape(body, output, N);
-    let disjoint = N == 12 && relocations.len() == 1;
+    let revisits = scratch_revisit_shape(body, output, width);
+    let disjoint = width == 12 && relocations.len() == 1;
     if !relocations.is_empty() && !revisits && !disjoint {
         return Err(String::from("source-scratch relocation shape disagrees"));
     }
@@ -3224,7 +5000,7 @@ fn verify_source_scratch_literal_stream<const N: usize>(
             .split(|&opcode| opcode == output)
             .count()
             .saturating_sub(1)
-            != N
+            != width
     {
         return Err(String::from("source-scratch guest shape disagrees"));
     }
@@ -3236,11 +5012,11 @@ fn verify_source_scratch_literal_stream<const N: usize>(
         target,
     };
     let layout = scratch_layout(profile, &artifact.source, &shape)?;
-    validate_scratch_writes(&layout, &shape, &expected, artifact.steps)?;
+    validate_scratch_writes(&layout, &shape, expected, artifact.steps)?;
     replay_literal_output(
         profile,
         artifact,
-        &expected,
+        expected,
         (
             "source-scratch guest load",
             "source-scratch guest output disagrees",
@@ -3441,7 +5217,7 @@ fn verify_distinct_literal_pair(
     // Unequal pairs require distinct guest writes. Equal pairs allow one or
     // two writes before adjacent output instructions with no host copying.
     if artifact.source.len() != artifact.steps {
-        return verify_source_scratch_literal_stream(profile, artifact, [
+        return verify_source_scratch_literal_stream(profile, artifact, &[
             first, second,
         ]);
     }
@@ -3774,7 +5550,7 @@ fn verify_distinct_literal_triple(
     // The grammar independently distinguishes three-write and four-write
     // layouts; every guest arithmetic write must be disjoint from source.
     if artifact.source.len() != artifact.steps {
-        return verify_source_scratch_literal_stream(profile, artifact, bytes);
+        return verify_source_scratch_literal_stream(profile, artifact, &bytes);
     }
     let decoded = decode_literal_source(
         &artifact.source,
@@ -4182,7 +5958,7 @@ fn verify_distinct_literal_twelve(
     // Source-scratch writes are inside source but behind the running code.
     // The independent forward-jump proof owns their distinct safety rule.
     if artifact.source.len() != artifact.steps {
-        return verify_source_scratch_literal_stream(profile, artifact, bytes);
+        return verify_source_scratch_literal_stream(profile, artifact, &bytes);
     }
     // Do not trust the bridge's proposal, nor only the real VM transcript.
     // Prove positional execution and source-disjoint writes first.
@@ -5568,7 +7344,7 @@ fn verify_distinct_literal_quad(
     bytes: [u8; 4],
 ) -> Result<(), String> {
     if artifact.source.len() != artifact.steps {
-        return verify_source_scratch_literal_stream(profile, artifact, bytes);
+        return verify_source_scratch_literal_stream(profile, artifact, &bytes);
     }
     let operations =
         decode_distinct_quad_operations(profile, &artifact.source)?;
@@ -5645,6 +7421,39 @@ fn verify_initial_halt(
     Ok(())
 }
 
+fn verify_bounded_static_literal_stream(
+    profile: &'static ProfileDescriptor,
+    artifact: &VerifiedSource,
+    bytes: &[u8],
+) -> Result<(), String> {
+    if !(7..=11).contains(&bytes.len()) {
+        return Err(String::from("unsupported bounded static stream width"));
+    }
+    if artifact.source.len() == artifact.steps {
+        let legacy = LEGACY_LITERAL_MODES
+            .iter()
+            .find(|mode| mode.width == bytes.len())
+            .ok_or("missing legacy literal verifier")?;
+        return (legacy.verify)(profile, artifact, bytes);
+    }
+    // The proposal uses only an initial forward jump and fresh skipped
+    // operands. Its body has at most target - 2 steps before the halt.
+    let target =
+        usize::from(*artifact.source.first().ok_or("empty scratch guest")?)
+            .checked_add(1)
+            .ok_or("scratch jump target overflow")?;
+    let maximum_length = target
+        .checked_mul(2)
+        .and_then(|twice| twice.checked_sub(1))
+        .ok_or("scratch geometry length overflow")?;
+    if artifact.source.len() > maximum_length || artifact.steps > 126 {
+        return Err(String::from(
+            "bounded static stream exceeds scratch geometry",
+        ));
+    }
+    verify_source_scratch_literal_stream(profile, artifact, bytes)
+}
+
 fn verify_artifact_effects(
     profile: &'static ProfileDescriptor,
     artifact: &VerifiedSource,
@@ -5654,8 +7463,20 @@ fn verify_artifact_effects(
         Some(SourceEffectWitness::TwoReadEofBranch) => {
             verify_two_read_eof_branch(profile, artifact)?;
         },
+        Some(SourceEffectWitness::SignedClusterEcho(effects)) => {
+            verify_signed_cluster_echo(profile, artifact, effects)?;
+        },
+        Some(SourceEffectWitness::SignedDoubleEcho(effects)) => {
+            verify_signed_double_echo(profile, artifact, *effects)?;
+        },
+        Some(SourceEffectWitness::SignedSavedEcho(effects)) => {
+            verify_saved_signed_echo(profile, artifact, effects)?;
+        },
         Some(SourceEffectWitness::SignedSecondEcho) => {
             verify_signed_second_echo(profile, artifact)?;
+        },
+        Some(SourceEffectWitness::SignedSingleEcho(effects)) => {
+            verify_signed_single_echo(profile, artifact, *effects)?;
         },
         Some(SourceEffectWitness::SuccessfulByteTrace(effects)) => {
             verify_successful_byte_trace(profile, artifact, effects)?;
@@ -5686,6 +7507,9 @@ fn verify_artifact_effects(
         },
         Some(SourceEffectWitness::DistinctLiteralQuad { bytes }) => {
             verify_distinct_literal_quad(profile, artifact, *bytes)?;
+        },
+        Some(SourceEffectWitness::BoundedStaticLiteralStream { bytes }) => {
+            verify_bounded_static_literal_stream(profile, artifact, bytes)?;
         },
         Some(SourceEffectWitness::LegacyLiteral { bytes, mode }) => {
             (mode.verify)(profile, artifact, bytes)?;

@@ -49,6 +49,23 @@ struct DiscardedReads<'node> {
     preceding_end: u32,
 }
 
+// Exact source effect order and immutable read identity, before typed SSA.
+#[derive(Clone, Copy)]
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "proof effects are private to the adapter"
+)]
+pub(super) enum SavedSignedLocalEffect<'node> {
+    Discard(&'node Node),
+    Output(u8, &'node Node),
+    Read(&'node Node),
+}
+
+type SignedEchoCluster<'node> = (&'node Node, Vec<&'node Node>);
+
+type SignedSingleReadSchedule<'node> =
+    (&'node [&'node Node], &'node Node, &'node [&'node Node]);
+
 // Authenticate every normalized subtree and source slice. A matching token
 // and AST parent alone do not authorize any unrecognized sibling effect.
 #[expect(
@@ -207,6 +224,197 @@ const fn read_instruction(read: &Node, result: u32) -> LocatedInstruction {
             type_id: TypeId::new(0),
         },
         typed_span(&read.span),
+    )
+}
+
+/// Lower one source-proven signed read, outputs and discarded reads in order.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "closed source proof entry"
+)]
+pub(super) fn emit_signed_single_echo(
+    input: &Artifact,
+    (function, body): (&Node, &Node),
+    (leading, read, trailing): SignedSingleReadSchedule<'_>,
+    outputs: &[&Node],
+) -> Result<CanonicalGuestProjection, FrontendJsonError> {
+    let invalid = FrontendJsonError::InvalidTypedIr;
+    let read_id = u32::try_from(leading.len()).map_err(|_error| invalid)?;
+    let byte_id = read_id.checked_add(1).ok_or(invalid)?;
+    let mut instructions = Vec::new();
+    for (ordinal, call) in leading.iter().enumerate() {
+        let id = u32::try_from(ordinal).map_err(|_error| invalid)?;
+        instructions.push(read_instruction(call, id));
+    }
+    instructions.push(read_instruction(read, read_id));
+    instructions.push(LocatedInstruction::new(
+        Instruction::Cast {
+            operation: CastOp::Truncate,
+            result: ValueId::new(byte_id),
+            type_id: TypeId::new(2),
+            value: ValueId::new(read_id),
+        },
+        typed_span(&read.span),
+    ));
+    for call in outputs {
+        instructions.push(LocatedInstruction::new(
+            Instruction::ByteOutput {
+                value: ValueId::new(byte_id),
+            },
+            typed_span(&call.span),
+        ));
+    }
+    for (ordinal, call) in trailing.iter().enumerate() {
+        let id = u32::try_from(ordinal)
+            .ok()
+            .and_then(|index| byte_id.checked_add(1)?.checked_add(index))
+            .ok_or(invalid)?;
+        instructions.push(read_instruction(call, id));
+    }
+    signed_projection(
+        input,
+        (function, body),
+        instructions,
+        FrontendGuestMode::SignedSingleEcho,
+    )
+}
+
+fn append_signed_discards(
+    instructions: &mut Vec<LocatedInstruction>,
+    discards: &[&Node],
+    next_id: &mut u32,
+) -> Result<(), FrontendJsonError> {
+    for read in discards {
+        instructions.push(read_instruction(read, *next_id));
+        *next_id = next_id
+            .checked_add(1)
+            .ok_or(FrontendJsonError::InvalidTypedIr)?;
+    }
+    Ok(())
+}
+
+/// Lower two signed read/conversion/output chains with ordered dead reads.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "closed source proof entry"
+)]
+pub(super) fn emit_signed_double_echo(
+    input: &Artifact,
+    (function, body): (&Node, &Node),
+    chains: [SignedEchoCluster<'_>; 2],
+    discards: [&[&Node]; 3],
+) -> Result<CanonicalGuestProjection, FrontendJsonError> {
+    emit_signed_echo_clusters(
+        input,
+        (function, body),
+        Vec::from(chains),
+        &discards,
+    )
+}
+
+/// Lower independently converted signed read/output clusters.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "closed source proof entry"
+)]
+pub(super) fn emit_signed_echo_clusters(
+    input: &Artifact,
+    (function, body): (&Node, &Node),
+    chains: Vec<SignedEchoCluster<'_>>,
+    discards: &[&[&Node]],
+) -> Result<CanonicalGuestProjection, FrontendJsonError> {
+    let invalid = FrontendJsonError::InvalidTypedIr;
+    let count = chains.len();
+    let (trailing, preceding) = discards.split_last().ok_or(invalid)?;
+    if !(2..=8).contains(&count) || preceding.len() != count {
+        return Err(invalid);
+    }
+    let mut instructions = Vec::new();
+    let mut next_id = 0u32;
+    for ((read, outputs), skipped) in chains.into_iter().zip(preceding) {
+        append_signed_discards(&mut instructions, skipped, &mut next_id)?;
+        let read_id = next_id;
+        let byte_id = read_id.checked_add(1).ok_or(invalid)?;
+        next_id = byte_id.checked_add(1).ok_or(invalid)?;
+        instructions.push(read_instruction(read, read_id));
+        instructions.push(LocatedInstruction::new(
+            Instruction::Cast {
+                operation: CastOp::Truncate,
+                result: ValueId::new(byte_id),
+                type_id: TypeId::new(2),
+                value: ValueId::new(read_id),
+            },
+            typed_span(&read.span),
+        ));
+        for output in outputs {
+            instructions.push(LocatedInstruction::new(
+                Instruction::ByteOutput {
+                    value: ValueId::new(byte_id),
+                },
+                typed_span(&output.span),
+            ));
+        }
+    }
+    append_signed_discards(&mut instructions, trailing, &mut next_id)?;
+    let mode = if count == 2 {
+        FrontendGuestMode::SignedDoubleEcho
+    } else {
+        FrontendGuestMode::SignedClusterEcho
+    };
+    signed_projection(input, (function, body), instructions, mode)
+}
+
+/// Lower chronological retained signed reads and their ordered outputs.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "closed source proof entry"
+)]
+pub(super) fn emit_saved_signed_echo(
+    input: &Artifact,
+    function_body: (&Node, &Node),
+    effects: &[SavedSignedLocalEffect<'_>],
+) -> Result<CanonicalGuestProjection, FrontendJsonError> {
+    let mut instructions = Vec::new();
+    let mut next_id = 0u32;
+    let mut saved = Vec::new();
+    for &effect in effects {
+        match effect {
+            SavedSignedLocalEffect::Discard(read) => {
+                instructions.push(read_instruction(read, next_id));
+                next_id = next_id.saturating_add(1);
+            },
+            SavedSignedLocalEffect::Read(read) => {
+                let id = next_id;
+                let byte = id.saturating_add(1);
+                instructions.push(read_instruction(read, id));
+                instructions.push(LocatedInstruction::new(
+                    Instruction::Cast {
+                        operation: CastOp::Truncate,
+                        result: ValueId::new(byte),
+                        type_id: TypeId::new(2),
+                        value: ValueId::new(id),
+                    },
+                    typed_span(&read.span),
+                ));
+                saved.push(ValueId::new(byte));
+                next_id = next_id.saturating_add(2);
+            },
+            SavedSignedLocalEffect::Output(index, output) => {
+                let value = *saved
+                    .get(usize::from(index))
+                    .ok_or(FrontendJsonError::InvalidTypedIr)?;
+                instructions.push(LocatedInstruction::new(
+                    Instruction::ByteOutput { value },
+                    typed_span(&output.span),
+                ));
+            },
+        }
+    }
+    signed_projection(
+        input,
+        function_body,
+        instructions,
+        FrontendGuestMode::SignedSavedEcho,
     )
 }
 

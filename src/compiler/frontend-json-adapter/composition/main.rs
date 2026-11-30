@@ -55,14 +55,25 @@ const USAGE: &str = concat!(
 const MAX_JSON_BYTES: u64 = 1_048_576;
 const MAX_SOURCE_BYTES: u64 = 64 * 1024 * 1024;
 
-const MODE_ARGUMENTS: [(FrontendGuestMode, &str); 57] = [
+const MODE_ARGUMENTS: [(FrontendGuestMode, &str); 62] = [
+    (
+        FrontendGuestMode::BoundedStaticLiteralStream,
+        "--bounded-static-literal-stream",
+    ),
     (FrontendGuestMode::AdjacentEcho, ""),
     (FrontendGuestMode::DiscardedGetchar, "--discarded-getchar"),
     (
         FrontendGuestMode::DiscardedInputLiteral,
         "--discarded-input-literal",
     ),
+    (
+        FrontendGuestMode::SignedClusterEcho,
+        "--signed-cluster-echo",
+    ),
+    (FrontendGuestMode::SignedDoubleEcho, "--signed-double-echo"),
+    (FrontendGuestMode::SignedSavedEcho, "--signed-saved-echo"),
     (FrontendGuestMode::SignedSecondEcho, "--signed-second-echo"),
+    (FrontendGuestMode::SignedSingleEcho, "--signed-single-echo"),
     (FrontendGuestMode::TwoReadEofBranch, "--two-read-eof-branch"),
     (FrontendGuestMode::LatestRead, "--latest-byte-trace"),
     (FrontendGuestMode::EmptyVoid, "--empty-void"),

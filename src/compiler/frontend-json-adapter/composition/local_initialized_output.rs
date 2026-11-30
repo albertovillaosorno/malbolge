@@ -594,11 +594,7 @@ pub(super) fn emit_verified_local_bytes(
             4 => FrontendGuestMode::DistinctLiteralQuad,
             5 => FrontendGuestMode::DistinctLiteralQuint,
             6 => FrontendGuestMode::DistinctLiteralSix,
-            7 => FrontendGuestMode::DistinctLiteralSeven,
-            8 => FrontendGuestMode::DistinctLiteralEight,
-            9 => FrontendGuestMode::DistinctLiteralNine,
-            10 => FrontendGuestMode::DistinctLiteralTen,
-            11 => FrontendGuestMode::DistinctLiteralEleven,
+            7..=11 => FrontendGuestMode::BoundedStaticLiteralStream,
             12 => FrontendGuestMode::DistinctLiteralTwelve,
             _ => return Err(FrontendJsonError::Unsupported),
         }

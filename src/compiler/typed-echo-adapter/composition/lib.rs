@@ -57,8 +57,9 @@ use bridge::ternary::{
     lower_typed_ir,
 };
 use bridge::{
-    ByteEchoBridgeError, encode_discarded_getchar,
-    encode_discarded_input_literal,
+    ByteEchoBridgeError,
+    encode_bounded_static_literal_stream as bounded_static_stream,
+    encode_discarded_getchar, encode_discarded_input_literal,
     encode_distinct_literal_eight as literal_eight,
     encode_distinct_literal_eighteen as literal_eighteen,
     encode_distinct_literal_eleven as literal_eleven,
@@ -175,6 +176,7 @@ impl CompiledTypedEcho {
 #[derive(Clone, Copy)]
 enum ByteTraceMode {
     AdjacentEcho,
+    BoundedStaticLiteralStream,
     DiscardedGetchar,
     DiscardedInputLiteral,
     DistinctLiteralEight,
@@ -3019,6 +3021,17 @@ fn project_byte_trace(
                 6,
             )?
         },
+        ByteTraceMode::BoundedStaticLiteralStream => {
+            let width = block.instructions().as_chunks::<2>().0.len();
+            if !(7..=11).contains(&width) {
+                return Err(TypedEchoAdapterError::UnsupportedTypedIr);
+            }
+            project_source_distinct_literal_effects(
+                module,
+                block.instructions(),
+                width,
+            )?
+        },
         ByteTraceMode::DistinctLiteralSeven => {
             project_literal_seven_effects(module, block.instructions())?
         },
@@ -3177,6 +3190,7 @@ fn project_byte_trace(
 fn trace_encoder(mode: ByteTraceMode) -> TraceEncoder {
     match mode {
         Mode::AdjacentEcho => encode_successful_byte_echo,
+        Mode::BoundedStaticLiteralStream => bounded_static_stream,
         Mode::DiscardedGetchar => encode_discarded_getchar,
         Mode::DiscardedInputLiteral => encode_discarded_input_literal,
         Mode::EmptyVoid => encode_empty_void_function,
@@ -3462,6 +3476,22 @@ pub fn compile_canonical_typed_distinct_literal_six(
     profile: &'static ProfileDescriptor,
 ) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
     compile_byte_trace(canonical, profile, ByteTraceMode::DistinctLiteralSix)
+}
+
+/// Compile a bounded static output trace of seven through eleven bytes.
+///
+/// # Errors
+///
+/// Rejects invalid typed IR, unsupported effects, profiles and search misses.
+pub fn compile_canonical_typed_bounded_static_literal_stream(
+    canonical: &[u8],
+    profile: &'static ProfileDescriptor,
+) -> Result<CompiledTypedEcho, TypedEchoAdapterError> {
+    compile_byte_trace(
+        canonical,
+        profile,
+        ByteTraceMode::BoundedStaticLiteralStream,
+    )
 }
 
 /// Compile seven independently produced guest bytes `6>5`, STX, `T`, US, CAN.

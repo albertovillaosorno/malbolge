@@ -48,6 +48,66 @@ struct NestedChain<'node> {
     output: Vec<&'node [Node; 3]>,
 }
 
+struct SignedDoubleSource<'node> {
+    chains: [NestedChain<'node>; 2],
+    discards: [Vec<&'node Node>; 3],
+}
+
+struct SignedExpressionCursor<'node> {
+    id: u32,
+    position: usize,
+    rest: &'node [Node],
+}
+
+impl<'node> SignedExpressionCursor<'node> {
+    fn advance(&mut self, count: usize, position: usize) -> Option<()> {
+        self.id = self.id.checked_add(u32::try_from(count).ok()?)?;
+        self.position = position;
+        self.rest = self.rest.get(count..)?;
+        Some(())
+    }
+
+    fn chain(
+        &mut self,
+        body: &Node,
+        source: &[u8],
+    ) -> Option<NestedChain<'node>> {
+        let chain = collect_chain(self.rest, self.id, body.id)?;
+        let count = chain.output.len().checked_add(1)?.checked_mul(3)?;
+        let end =
+            signed_double_statement_end(&chain, body, source, self.position)?;
+        self.advance(count, end)?;
+        Some(chain)
+    }
+
+    fn discards(
+        &mut self,
+        body: &Node,
+        source: &[u8],
+        limit: usize,
+    ) -> Option<Vec<&'node Node>> {
+        let mut calls = Vec::new();
+        while let Some((group, _tail)) = self.rest.split_first_chunk::<3>() {
+            let [call, ..] = group;
+            if call.reference.as_deref() != Some("external:getchar") {
+                break;
+            }
+            if calls.len() >= limit {
+                return None;
+            }
+            let end = signed_discard_statement_end(
+                group,
+                (self.id, body.id),
+                source,
+                self.position,
+            )?;
+            self.advance(3, end)?;
+            calls.push(call);
+        }
+        Some(calls)
+    }
+}
+
 const fn clean(node: &Node) -> bool {
     node.name.is_none()
         && node.definition.is_none()
@@ -404,6 +464,250 @@ fn nested_projection(
         return Err(FrontendJsonError::InvalidTypedIr);
     }
     Ok((wire, FrontendGuestMode::LatestRead))
+}
+
+// The whole function and call expression must match the original bytes,
+// not merely the normalized callee references. No other statement can hide
+// in the body, and a forged source span cannot move the admitted expression.
+fn signed_single_source_chain<'node>(
+    function: &Node,
+    body: &Node,
+    rest: &'node [Node],
+    source: &[u8],
+) -> Option<NestedChain<'node>> {
+    let function_start = usize::try_from(function.span.begin.byte).ok()?;
+    let body_start = usize::try_from(body.span.begin.byte).ok()?;
+    if source.get(function_start..body_start)?.trim_ascii()
+        != b"void emit(void)"
+    {
+        return None;
+    }
+    let chain = collect_chain(rest, 3, body.id)?;
+    if chain.output.len().checked_add(1)?.checked_mul(3)? != rest.len() {
+        return None;
+    }
+    let outer = rest.first()?;
+    let start = outer.span.begin.byte;
+    chain_positions(
+        &chain,
+        body,
+        (start, outer.span.begin.line, outer.span.begin.column),
+    )?;
+    signed_single_body_matches(source, body, outer, chain.output.len())?;
+    Some(chain)
+}
+
+fn signed_single_body_matches(
+    source: &[u8],
+    body: &Node,
+    outer: &Node,
+    depth: usize,
+) -> Option<()> {
+    use super::signed_input_literal::source_slice;
+    let body_start = usize::try_from(body.span.begin.byte).ok()?;
+    let start = outer.span.begin.byte;
+    let expression = [
+        b"putchar(".repeat(depth),
+        b"getchar()".to_vec(),
+        b")".repeat(depth),
+    ]
+    .concat();
+    let body_bytes = source_slice(source, body)?
+        .strip_prefix(b"{")?
+        .strip_suffix(b"}")?;
+    let trimmed = body_bytes.trim_ascii_start();
+    let offset = body_start
+        .checked_add(1)?
+        .checked_add(body_bytes.len().checked_sub(trimmed.len())?)?;
+    if usize::try_from(start).ok()? != offset
+        || source_slice(source, outer)? != expression
+        || !trimmed
+            .strip_prefix(expression.as_slice())?
+            .strip_prefix(b";")?
+            .trim_ascii()
+            .is_empty()
+    {
+        return None;
+    }
+    Some(())
+}
+
+/// Prove one complete, original-source-bound signed input/output chain.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "closed source proof entry"
+)]
+pub(super) fn canonical_signed_single_echo(
+    bytes: &[u8],
+    source: &[u8],
+) -> Result<CanonicalGuestProjection, FrontendJsonError> {
+    if bytes.is_empty() || bytes.len() > super::MAX_FRONTEND_JSON_BYTES {
+        return Err(FrontendJsonError::Malformed);
+    }
+    let artifact: Artifact = serde_json::from_slice(bytes)
+        .map_err(|_error| FrontendJsonError::Malformed)?;
+    let [function, body, rest @ ..] = artifact.nodes.as_slice() else {
+        return Err(FrontendJsonError::Unsupported);
+    };
+    if !envelope(&artifact, function, body)
+        || function.name.as_deref() != Some("emit")
+    {
+        return Err(FrontendJsonError::Unsupported);
+    }
+    let chain = signed_single_source_chain(function, body, rest, source)
+        .ok_or(FrontendJsonError::Unsupported)?;
+    let [read, ..] = chain.input;
+    let outputs: Vec<_> = chain
+        .output
+        .into_iter()
+        .rev()
+        .map(|[call, ..]| call)
+        .collect();
+    super::signed_input_literal::emit_signed_single_echo(
+        &artifact,
+        (function, body),
+        (&[], read, &[]),
+        &outputs,
+    )
+}
+
+// Authenticate an entire statement and its inter-statement whitespace, not
+// only its normalized source positions.
+fn signed_double_statement_end(
+    chain: &NestedChain<'_>,
+    body: &Node,
+    source: &[u8],
+    cursor: usize,
+) -> Option<usize> {
+    use super::signed_input_literal::source_slice;
+    let [call, ..] = chain.output.first()?;
+    let expression = [
+        b"putchar(".repeat(chain.output.len()),
+        b"getchar()".to_vec(),
+        b")".repeat(chain.output.len()),
+    ]
+    .concat();
+    let begin = usize::try_from(call.span.begin.byte).ok()?;
+    let end = usize::try_from(call.span.end.byte).ok()?;
+    if !source.get(cursor..begin)?.trim_ascii().is_empty()
+        || source_slice(source, call)? != expression
+        || source.get(end) != Some(&b';')
+    {
+        return None;
+    }
+    chain_positions(
+        chain,
+        body,
+        (
+            call.span.begin.byte,
+            call.span.begin.line,
+            call.span.begin.column,
+        ),
+    )?;
+    end.checked_add(1)
+}
+
+fn signed_discard_statement_end(
+    group: &[Node; 3],
+    identity: (u32, u32),
+    source: &[u8],
+    cursor: usize,
+) -> Option<usize> {
+    use super::signed_input_literal::source_slice;
+    let [call, ..] = group;
+    let start = &call.span.begin;
+    let call_end = start.byte.checked_add(9)?;
+    triple_matches(group, identity, true)?;
+    triple_positions(group, (start.byte, call_end, start.line, start.column))?;
+    let begin = usize::try_from(start.byte).ok()?;
+    let end = usize::try_from(call_end).ok()?;
+    if !source.get(cursor..begin)?.trim_ascii().is_empty()
+        || source_slice(source, call)? != b"getchar()"
+        || source.get(end) != Some(&b';')
+    {
+        return None;
+    }
+    end.checked_add(1)
+}
+
+// Authenticate both original source chains and every intervening read.
+fn signed_double_source_chains<'node>(
+    function: &Node,
+    body: &Node,
+    rest: &'node [Node],
+    source: &[u8],
+) -> Option<SignedDoubleSource<'node>> {
+    let start = usize::try_from(function.span.begin.byte).ok()?;
+    let body_start = usize::try_from(body.span.begin.byte).ok()?;
+    let body_end = usize::try_from(body.span.end.byte).ok()?.checked_sub(1)?;
+    if source.get(start..body_start)?.trim_ascii() != b"void emit(void)"
+        || source.get(body_start) != Some(&b'{')
+        || source.get(body_end) != Some(&b'}')
+    {
+        return None;
+    }
+    let mut cursor = SignedExpressionCursor {
+        id: 3,
+        position: body_start.checked_add(1)?,
+        rest,
+    };
+    let leading = cursor.discards(body, source, 10)?;
+    let first = cursor.chain(body, source)?;
+    let between = cursor.discards(body, source, 6)?;
+    let second = cursor.chain(body, source)?;
+    let remaining =
+        16usize.checked_sub(leading.len().checked_add(between.len())?)?;
+    let trailing = cursor.discards(body, source, remaining)?;
+    if !(1..=3).contains(&first.output.len())
+        || !(1..=16).contains(&second.output.len())
+        || !cursor.rest.is_empty()
+        || !source
+            .get(cursor.position..body_end)?
+            .trim_ascii()
+            .is_empty()
+    {
+        return None;
+    }
+    Some(SignedDoubleSource {
+        chains: [first, second],
+        discards: [leading, between, trailing],
+    })
+}
+
+/// Prove two separate original-source-bound signed input/output calls.
+#[expect(
+    clippy::redundant_pub_crate,
+    reason = "closed source proof entry"
+)]
+pub(super) fn canonical_signed_double_echo(
+    artifact: &Artifact,
+    source: &[u8],
+) -> Result<CanonicalGuestProjection, FrontendJsonError> {
+    let [function, body, rest @ ..] = artifact.nodes.as_slice() else {
+        return Err(FrontendJsonError::Unsupported);
+    };
+    if !envelope(artifact, function, body)
+        || function.name.as_deref() != Some("emit")
+    {
+        return Err(FrontendJsonError::Unsupported);
+    }
+    let proof = signed_double_source_chains(function, body, rest, source)
+        .ok_or(FrontendJsonError::Unsupported)?;
+    super::signed_input_literal::emit_signed_double_echo(
+        artifact,
+        (function, body),
+        proof.chains.map(|chain| {
+            let [read, ..] = chain.input;
+            let outputs = chain
+                .output
+                .into_iter()
+                .rev()
+                .map(|[call, ..]| call)
+                .collect();
+            (read, outputs)
+        }),
+        proof.discards.each_ref().map(Vec::as_slice),
+    )
 }
 
 /// Prove complete nested successful-byte expression calls to canonical MCTI.

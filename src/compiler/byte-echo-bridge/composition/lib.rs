@@ -2809,18 +2809,27 @@ pub fn encode_distinct_literal_quad(
     }
     let source_cells = pair_source_cells(profile)
         .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)?;
-    search_output_stream::verified_state_space_output_layout(
+    // Prefer the existing compact terminal geometry, then the independently
+    // replayed source-revisit grammar before exhausting the wider search.
+    search_output_stream::verified_compact_quad_output_layout(
         profile,
         expected,
         &source_cells,
     )
     .or_else(|| {
-        verified_four_write_quad_layout(profile, expected, &source_cells)
-    })
-    .or_else(|| {
         search_output_stream::verified_revisited_source_scratch_quad(
             profile, expected,
         )
+    })
+    .or_else(|| {
+        search_output_stream::verified_state_space_output_layout(
+            profile,
+            expected,
+            &source_cells,
+        )
+    })
+    .or_else(|| {
+        verified_four_write_quad_layout(profile, expected, &source_cells)
     })
     .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)
 }
@@ -2907,6 +2916,72 @@ pub fn encode_distinct_literal_six(
     }
     operations.push(LinearOpcode::Halt);
     admit_literal_write_trace(profile, &operations, &expected)
+}
+
+fn bounded_static_stream<const N: usize>(
+    program: &TernaryProgram,
+    profile: &'static ProfileDescriptor,
+    legacy: impl FnOnce(
+        &TernaryProgram,
+        &'static ProfileDescriptor,
+    ) -> Result<LinearLayout, ByteEchoBridgeError>,
+) -> Result<LinearLayout, ByteEchoBridgeError> {
+    let expected = literal_trace_bytes::<N>(program, profile)?;
+    match legacy(program, profile) {
+        Err(ByteEchoBridgeError::UnsupportedEffectTrace) => {
+            search_output_stream::verified_variable_source_scratch_at_jump(
+                profile, expected, 0, 0,
+            )
+            .ok_or(ByteEchoBridgeError::UnsupportedEffectTrace)
+        },
+        result => result,
+    }
+}
+
+/// Encode a bounded static stream of seven through eleven output effects.
+///
+/// Preserve legacy exact witnesses; otherwise search the initial-jump
+/// scratch geometry within its existing limits and admit the resulting VM
+/// trace. This is not a general stream synthesizer.
+///
+/// # Errors
+///
+/// Rejects invalid programs, profiles, unsupported effects and search misses.
+pub fn encode_bounded_static_literal_stream(
+    program: &TernaryProgram,
+    profile: &'static ProfileDescriptor,
+) -> Result<LinearLayout, ByteEchoBridgeError> {
+    let [function] = program.functions.as_slice() else {
+        return Err(ByteEchoBridgeError::UnsupportedEffectTrace);
+    };
+    match function.operations.as_chunks::<2>().0.len() {
+        7 => bounded_static_stream::<7>(
+            program,
+            profile,
+            encode_distinct_literal_seven,
+        ),
+        8 => bounded_static_stream::<8>(
+            program,
+            profile,
+            encode_distinct_literal_eight,
+        ),
+        9 => bounded_static_stream::<9>(
+            program,
+            profile,
+            encode_distinct_literal_nine,
+        ),
+        10 => bounded_static_stream::<10>(
+            program,
+            profile,
+            encode_distinct_literal_ten,
+        ),
+        11 => bounded_static_stream::<11>(
+            program,
+            profile,
+            encode_distinct_literal_eleven,
+        ),
+        _ => Err(ByteEchoBridgeError::UnsupportedEffectTrace),
+    }
 }
 
 /// Emit one independently VM-witnessed seven-distinct-byte C trace.

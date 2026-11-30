@@ -30,6 +30,8 @@
 //! converted byte, including EOF, from the second input. The first input is
 //! still consumed and discarded. None of these probes is a compiled C program.
 
+use std::iter::{repeat, repeat_n};
+
 use malbolge::{
     ProfileDescriptor, current_profile, decode_profile_instruction,
 };
@@ -49,12 +51,37 @@ pub enum C23OperandProbeSourceError {
         /// Number of provided source words.
         cells: usize,
     },
+    /// A parametric converted-read schedule exceeds its supported bounds.
+    InvalidClusterSchedule,
+    /// The one-byte converter's discarded-read schedule exceeds its bound.
+    InvalidDiscardedReads {
+        /// Number of discarded reads before the converted read.
+        leading: usize,
+        /// Number of byte outputs of the converted read.
+        outputs: usize,
+        /// Number of discarded reads after all outputs.
+        trailing: usize,
+    },
+    /// The two-byte converter's discarded-read schedule exceeds its bound.
+    InvalidDoubleDiscardedReads {
+        /// Number of discarded reads between converted reads.
+        between: usize,
+        /// Number of discarded reads before both converted reads.
+        leading: usize,
+        /// Number of discarded reads after both output clusters.
+        trailing: usize,
+    },
     /// A generated graphical cell cannot pass the strict VM loader.
     InvalidGraphicalSourceCell {
         /// Invalid exact source position.
         position: usize,
         /// Source byte the loader would reject.
         byte: u8,
+    },
+    /// The one-read converter supports between one and sixteen outputs.
+    InvalidOutputCount {
+        /// Requested number of successful output calls.
+        count: usize,
     },
     /// An operation escaped the frozen source length.
     InvalidPosition {
@@ -82,6 +109,222 @@ pub enum C23OperandProbeSourceError {
     },
     /// Current 15-trit profile is the only supported loader geometry.
     UnsupportedProfile,
+}
+
+// One fresh operand pair six cells beyond the previous pair. A forward
+// reset visits an untouched 121, then M122 returns to the original base.
+struct ClusterRoute {
+    conversion: usize,
+    output: usize,
+    read: usize,
+    reset: usize,
+    rotation: usize,
+    stride: usize,
+}
+
+impl ClusterRoute {
+    const fn next(previous_output: usize, index: usize) -> Self {
+        let reset = previous_output.saturating_add(17);
+        let offset = index.saturating_mul(6);
+        let stride = offset.saturating_add(3);
+        let rotation = reset.saturating_add(2).saturating_add(offset);
+        let read = rotation.saturating_add(9usize.saturating_mul(stride));
+        let conversion = read.saturating_add(stride);
+        Self {
+            conversion,
+            output: conversion.saturating_add(2),
+            read,
+            reset,
+            rotation,
+            stride,
+        }
+    }
+
+    fn write(
+        &self,
+        source: &mut [u8],
+        profile: &ProfileDescriptor,
+        (outputs, discards): (usize, usize),
+    ) -> Result<(), C23OperandProbeSourceError> {
+        for position in [self.reset, self.reset.saturating_add(1)] {
+            set(source, position, b'j')?;
+        }
+        for round in 0..9usize {
+            let position = self
+                .rotation
+                .saturating_add(round.saturating_mul(self.stride));
+            set(source, position, b'*')?;
+            set(source, position.saturating_add(1), b'j')?;
+            set(source, position.saturating_add(2), b'j')?;
+        }
+        for position in self.read.saturating_sub(discards)..=self.read {
+            set(source, position, profile.input_instruction())?;
+        }
+        set(source, self.read.saturating_add(1), b'j')?;
+        set(source, self.read.saturating_add(2), b'j')?;
+        set(source, self.conversion, b'p')?;
+        set(source, self.conversion.saturating_add(1), b'p')?;
+        write_cluster_effects(
+            source,
+            self.output,
+            outputs,
+            profile.output_instruction(),
+        )
+    }
+}
+
+/// One chronological effect in a bounded retained signed-read schedule.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SavedSignedEffect {
+    /// Consume a signed input without allocating a retained word.
+    Discard,
+    /// Emit a previously read identity, indexed from zero in read order.
+    Output(u8),
+    /// Read and convert a fresh signed C23 input into its own guest pair.
+    Read,
+}
+
+struct SavedSignedSchedule<'schedule> {
+    leading: usize,
+    between: usize,
+    first_outputs: usize,
+    reads: usize,
+    tail: &'schedule [SavedSignedEffect],
+}
+
+impl<'schedule> SavedSignedSchedule<'schedule> {
+    fn admit(effects: &'schedule [SavedSignedEffect]) -> Option<Self> {
+        let mut used = Vec::new();
+        let mut leading = 0usize;
+        let mut between = 0usize;
+        let mut first_outputs = 0usize;
+        let mut second_read = None;
+        let mut outputs = 0usize;
+        let mut retained = false;
+        for (position, effect) in effects.iter().enumerate() {
+            match *effect {
+                SavedSignedEffect::Discard => match used.len() {
+                    0 if leading < 10 => leading += 1,
+                    1 if between < 6 => between += 1,
+                    _ => return None,
+                },
+                SavedSignedEffect::Read => {
+                    second_read =
+                        (used.len() == 1).then_some(position).or(second_read);
+                    used.push(false);
+                },
+                SavedSignedEffect::Output(index) => {
+                    if used.len() == 1 {
+                        if between != 0 {
+                            return None;
+                        }
+                        first_outputs += 1;
+                    }
+                    let ordinal = usize::from(index);
+                    retained |= ordinal.saturating_add(1) < used.len();
+                    *used.get_mut(ordinal)? = true;
+                    outputs = outputs.checked_add(1)?;
+                },
+            }
+            if used.len() > 8 || outputs > 16 {
+                return None;
+            }
+        }
+        let second = second_read?;
+        if first_outputs > 3 || !retained || !used.iter().all(|value| *value) {
+            return None;
+        }
+        Some(Self {
+            leading,
+            between,
+            first_outputs,
+            reads: used.len(),
+            tail: effects.get(second.checked_add(1)?..)?,
+        })
+    }
+}
+
+// Converted words survive subsequent reads. The reset cells are beyond
+// every reserved pair, so selecting an old word cannot traverse a mutated
+// reset operand. All reads and reloads restore D through the shared M122.
+struct SavedSignedTail {
+    current: u8,
+    data: u32,
+    ops: Vec<u8>,
+    virgin: u32,
+}
+
+impl SavedSignedTail {
+    fn new(reads: usize) -> Result<Self, C23OperandProbeSourceError> {
+        let count = u32::try_from(reads).map_err(|_error| {
+            C23OperandProbeSourceError::InvalidClusterSchedule
+        })?;
+        Ok(Self {
+            current: 1,
+            data: 7_174_493,
+            ops: Vec::new(),
+            virgin: 7_174_486u32.saturating_add(count.saturating_mul(6)),
+        })
+    }
+
+    fn output(
+        &mut self,
+        profile: &ProfileDescriptor,
+        selected: u8,
+    ) -> Result<(), C23OperandProbeSourceError> {
+        if self.current != selected {
+            let target = 7_174_486u32
+                .saturating_add(u32::from(selected).saturating_mul(6));
+            for _ in 0usize..15 {
+                self.seek(target)?;
+                self.push(b'*');
+            }
+            self.current = selected;
+        }
+        self.push(profile.output_instruction());
+        Ok(())
+    }
+
+    fn push(&mut self, opcode: u8) {
+        self.ops.push(opcode);
+        self.data = self.data.saturating_add(1);
+    }
+
+    fn read(
+        &mut self,
+        profile: &ProfileDescriptor,
+        index: u8,
+    ) -> Result<(), C23OperandProbeSourceError> {
+        let target =
+            7_174_485u32.saturating_add(u32::from(index).saturating_mul(6));
+        for _ in 0usize..9 {
+            self.seek(target)?;
+            self.push(b'*');
+        }
+        self.push(profile.input_instruction());
+        self.seek(target)?;
+        self.push(b'p');
+        self.push(b'p');
+        self.current = index;
+        Ok(())
+    }
+
+    fn seek(&mut self, target: u32) -> Result<(), C23OperandProbeSourceError> {
+        let invalid = C23OperandProbeSourceError::InvalidClusterSchedule;
+        let reset = (self.virgin..=self.virgin.saturating_add(24))
+            .step_by(6)
+            .find(|&address| address >= self.data)
+            .ok_or(invalid)?;
+        let walk = usize::try_from(reset.saturating_sub(self.data))
+            .map_err(|_error| invalid)?;
+        let offset = usize::try_from(target.saturating_sub(7_174_485))
+            .map_err(|_error| invalid)?;
+        self.ops.extend(repeat_n(b'o', walk));
+        self.ops.extend(*b"jj");
+        self.ops.extend(repeat_n(b'o', offset));
+        self.data = target;
+        Ok(())
+    }
 }
 
 fn graphical(
@@ -187,6 +430,388 @@ pub fn build_c23_operand_probe_source(
         .get_mut(277..279)
         .ok_or(C23OperandProbeSourceError::InvalidPosition { position: 277 })?
         .copy_from_slice(b"Iy");
+    admit_c23_probe_graphical_source(&source)?;
+    Ok(source)
+}
+
+/// Construct two independently converted signed C23 reads and output chains.
+///
+/// A writable pointer in skipped code leads to virgin expanded-memory
+/// operand pairs six cells apart. The first conversion cannot contaminate
+/// the second pair. A code jump skips the pointer cells and all padding.
+///
+/// # Errors
+///
+/// Rejects a foreign profile or unencodable source cell.
+pub fn build_c23_double_signed_echo_source(
+    profile: &ProfileDescriptor,
+    first_outputs: usize,
+    second_outputs: usize,
+) -> Result<Vec<u8>, C23OperandProbeSourceError> {
+    build_c23_double_signed_echo_with_discards_source(
+        profile,
+        first_outputs,
+        second_outputs,
+        (0, 0, 0),
+    )
+}
+
+/// Construct two conversions with bounded discarded reads around them.
+///
+/// Discarded reads replace only no-ops before each conversion or execute
+/// after all outputs. They cannot modify either conversion operand pair.
+///
+/// # Errors
+///
+/// Rejects foreign profiles, excessive schedules, or invalid encoding.
+pub fn build_c23_double_signed_echo_with_discards_source(
+    profile: &ProfileDescriptor,
+    first_outputs: usize,
+    second_outputs: usize,
+    (leading, between, trailing): (usize, usize, usize),
+) -> Result<Vec<u8>, C23OperandProbeSourceError> {
+    if profile != current_profile() {
+        return Err(C23OperandProbeSourceError::UnsupportedProfile);
+    }
+    for (count, maximum) in [(first_outputs, 3), (second_outputs, 16)] {
+        if !(1..=maximum).contains(&count) {
+            return Err(C23OperandProbeSourceError::InvalidOutputCount {
+                count,
+            });
+        }
+    }
+    if leading > 10
+        || between > 6
+        || leading
+            .checked_add(between)
+            .and_then(|count| count.checked_add(trailing))
+            .is_none_or(|count| count > 16)
+    {
+        return Err(C23OperandProbeSourceError::InvalidDoubleDiscardedReads {
+            between,
+            leading,
+            trailing,
+        });
+    }
+    let mut source = double_signed_echo_base(profile, 467)?;
+    let second_end = 250usize.saturating_add(second_outputs);
+    for (start, count, opcode) in [
+        (16usize, leading, profile.input_instruction()),
+        (66, first_outputs, profile.output_instruction()),
+        (233, between, profile.input_instruction()),
+        (250, second_outputs, profile.output_instruction()),
+        (second_end, trailing, profile.input_instruction()),
+    ] {
+        for position in start..start.saturating_add(count) {
+            set(&mut source, position, opcode)?;
+        }
+    }
+    set(&mut source, second_end.saturating_add(trailing), b'v')?;
+    admit_c23_probe_graphical_source(&source)?;
+    Ok(source)
+}
+
+fn double_signed_echo_base(
+    profile: &ProfileDescriptor,
+    source_cells: usize,
+) -> Result<Vec<u8>, C23OperandProbeSourceError> {
+    let mut source = (0..source_cells)
+        .map(|position| graphical(position, b'o'))
+        .collect::<Result<Vec<_>, _>>()?;
+    for (position, opcode) in [
+        (13, b'j'),
+        (14, b'p'),
+        (15, b'j'),
+        (33, b'j'),
+        (61, profile.input_instruction()),
+        (62, b'j'),
+        (63, b'j'),
+        (64, b'p'),
+        (65, b'p'),
+        (69, b'i'),
+        (239, profile.input_instruction()),
+        (240, b'j'),
+        (241, b'j'),
+        (248, b'p'),
+        (249, b'p'),
+    ] {
+        set(&mut source, position, opcode)?;
+    }
+    for (start, stride) in [(34usize, 3usize), (158, 9)] {
+        for position in (start
+            ..start.saturating_add(9usize.saturating_mul(stride)))
+            .step_by(stride)
+        {
+            set(&mut source, position, b'*')?;
+            set(&mut source, position.saturating_add(1), b'j')?;
+            set(&mut source, position.saturating_add(2), b'j')?;
+        }
+    }
+    set(&mut source, 122, profile.output_instruction())?;
+    set(&mut source, 123, b'*')?;
+    let tail = source_cells.saturating_sub(2);
+    source
+        .get_mut(tail..)
+        .ok_or(C23OperandProbeSourceError::InvalidPosition { position: tail })?
+        .copy_from_slice(b"Iy");
+    Ok(source)
+}
+
+/// Construct a bounded output schedule over two simultaneously saved reads.
+///
+/// Both reads are independently converted before any output. The indices
+/// 0 and 1 select the first and second converted byte, respectively.
+/// Each changed selection reloads the preserved physical word.
+/// # Errors
+/// Rejects foreign profiles, invalid selections, or more than 16 outputs.
+pub fn build_c23_saved_signed_echo_source(
+    profile: &ProfileDescriptor,
+    outputs: &[u8],
+) -> Result<Vec<u8>, C23OperandProbeSourceError> {
+    if profile != current_profile() {
+        return Err(C23OperandProbeSourceError::UnsupportedProfile);
+    }
+    if outputs.len() > 16 {
+        return Err(C23OperandProbeSourceError::InvalidClusterSchedule);
+    }
+    let effects = [SavedSignedEffect::Read; 2]
+        .into_iter()
+        .chain(outputs.iter().copied().map(SavedSignedEffect::Output))
+        .collect::<Vec<_>>();
+    build_c23_saved_signed_schedule_source(profile, &effects)
+}
+
+/// Construct an interleaved schedule over two to eight saved read identities.
+///
+/// Before the second read, at most three output effects fit the fixed
+/// bootstrap. Up to ten reads may be discarded before the first retained
+/// read, and up to six after its early outputs but before the second.
+/// Thereafter fresh conversions and selections can interleave.
+/// Every read must contribute an output, including at least one old value
+/// after a later read. At most sixteen total output effects are admitted.
+/// # Errors
+/// Rejects foreign profiles, invalid schedules, or graphical encoding failure.
+pub fn build_c23_saved_signed_schedule_source(
+    profile: &ProfileDescriptor,
+    effects: &[SavedSignedEffect],
+) -> Result<Vec<u8>, C23OperandProbeSourceError> {
+    if profile != current_profile() {
+        return Err(C23OperandProbeSourceError::UnsupportedProfile);
+    }
+    let schedule = SavedSignedSchedule::admit(effects)
+        .ok_or(C23OperandProbeSourceError::InvalidClusterSchedule)?;
+    let mut tail = SavedSignedTail::new(schedule.reads)?;
+    let mut next_read = 2u8;
+    for &effect in schedule.tail {
+        match effect {
+            SavedSignedEffect::Read => {
+                tail.read(profile, next_read)?;
+                next_read = next_read.saturating_add(1);
+            },
+            SavedSignedEffect::Output(index) => tail.output(profile, index)?,
+            SavedSignedEffect::Discard => {
+                return Err(C23OperandProbeSourceError::InvalidClusterSchedule);
+            },
+        }
+    }
+    tail.ops.push(b'v');
+    let halt = 249usize.saturating_add(tail.ops.len());
+    let mut source_cells = 467usize;
+    while source_cells <= halt.saturating_add(2) {
+        source_cells = source_cells.saturating_add(282);
+    }
+    let mut source = double_signed_echo_base(profile, source_cells)?;
+    for (start, count) in [(16, schedule.leading), (233, schedule.between)] {
+        write_cluster_effects(
+            &mut source,
+            start,
+            count,
+            profile.input_instruction(),
+        )?;
+    }
+    write_cluster_effects(
+        &mut source,
+        66,
+        schedule.first_outputs,
+        profile.output_instruction(),
+    )?;
+    for (position, opcode) in (250..).zip(tail.ops) {
+        set(&mut source, position, opcode)?;
+    }
+    admit_c23_probe_graphical_source(&source)?;
+    Ok(source)
+}
+
+fn write_cluster_effects(
+    source: &mut [u8],
+    start: usize,
+    count: usize,
+    opcode: u8,
+) -> Result<(), C23OperandProbeSourceError> {
+    for position in start..start.saturating_add(count) {
+        set(source, position, opcode)?;
+    }
+    Ok(())
+}
+
+/// Construct three to eight independent signed converted-read clusters.
+///
+/// Each cluster owns a virgin expanded-memory pair. The original two
+/// conversions establish a stable data return pointer; subsequent straight
+/// code restores D through that pointer before every rotation and conversion.
+/// The source tail keeps both its 94-position decode and six-word loader phase.
+///
+/// # Errors
+///
+/// Rejects unsupported profiles, output/read bounds or graphical encoding.
+pub fn build_c23_signed_echo_clusters_source(
+    profile: &ProfileDescriptor,
+    outputs: &[usize],
+    discards: &[usize],
+) -> Result<Vec<u8>, C23OperandProbeSourceError> {
+    if profile != current_profile() {
+        return Err(C23OperandProbeSourceError::UnsupportedProfile);
+    }
+    let ([first, second, later @ ..], [leading, between, remaining @ ..]) =
+        (outputs, discards)
+    else {
+        return Err(C23OperandProbeSourceError::InvalidClusterSchedule);
+    };
+    let Some((&trailing, middle)) = remaining.split_last() else {
+        return Err(C23OperandProbeSourceError::InvalidClusterSchedule);
+    };
+    if !(3..=8).contains(&outputs.len())
+        || middle.len() != later.len()
+        || !(1..=3).contains(first)
+        || !outputs.iter().skip(1).all(|count| (1..=16).contains(count))
+        || *leading > 10
+        || *between > 6
+        || middle.iter().any(|count| *count > 6)
+        || discards
+            .iter()
+            .try_fold(0usize, |sum, count| sum.checked_add(*count))
+            .is_none_or(|count| count > 16)
+    {
+        return Err(C23OperandProbeSourceError::InvalidClusterSchedule);
+    }
+    let mut previous_output = 250usize;
+    let routes: Vec<_> = (2..outputs.len())
+        .map(|index| {
+            let route = ClusterRoute::next(previous_output, index);
+            previous_output = route.output;
+            route
+        })
+        .collect();
+    let final_outputs = outputs
+        .last()
+        .copied()
+        .ok_or(C23OperandProbeSourceError::InvalidClusterSchedule)?;
+    let trailing_start = previous_output.saturating_add(final_outputs);
+    let halt = trailing_start.saturating_add(trailing);
+    let mut source_cells = 467usize;
+    while source_cells <= halt.saturating_add(2) {
+        source_cells = source_cells.saturating_add(282);
+    }
+    let mut source = double_signed_echo_base(profile, source_cells)?;
+    for (start, count, opcode) in [
+        (16, *leading, profile.input_instruction()),
+        (66, *first, profile.output_instruction()),
+        (233, *between, profile.input_instruction()),
+        (250, *second, profile.output_instruction()),
+        (trailing_start, trailing, profile.input_instruction()),
+    ] {
+        write_cluster_effects(&mut source, start, count, opcode)?;
+    }
+    for ((route, count), skipped) in routes.iter().zip(later).zip(middle) {
+        route.write(&mut source, profile, (*count, *skipped))?;
+    }
+    set(&mut source, halt, b'v')?;
+    admit_c23_probe_graphical_source(&source)?;
+    Ok(source)
+}
+
+/// Construct one physical signed read and one to sixteen byte outputs.
+///
+/// With the 91-cell `Iy` tail, C10 `j` lands at M125=7,174,404.
+/// Nine `*jooo` rounds rotate that word in place: M126=121 resets D
+/// to 122, and three no-ops walk back to 125. Only then does C56
+/// consume input. C57 resets D once more; the two actual crazy writes
+/// at C61/62 use M125=7,138,732 and M126=121. The converted accumulator
+/// is preserved through all output calls, including signed EOF.
+///
+/// # Errors
+///
+/// Rejects foreign profiles, unsupported output counts, or invalid
+/// graphical encodings. A separate verifier must admit the execution.
+pub fn build_c23_single_signed_echo_source(
+    profile: &ProfileDescriptor,
+    outputs: usize,
+) -> Result<Vec<u8>, C23OperandProbeSourceError> {
+    build_c23_single_signed_echo_with_discards_source(profile, 0, outputs, 0)
+}
+
+/// Construct one converted input with discarded reads on either side.
+///
+/// The first ten pre-rotation cells may read discarded inputs instead of
+/// performing no-ops. The first actual rotation overwrites their accumulator.
+/// After the output cluster, fresh read instructions may consume more input
+/// without changing any earlier output. The total number of outputs and
+/// discarded reads is bounded by sixteen; the converted read is separate.
+///
+/// # Errors
+///
+/// Rejects unsupported counts, profiles, or invalid graphical encodings.
+/// Every resulting schedule still requires independent normative replay.
+pub fn build_c23_single_signed_echo_with_discards_source(
+    profile: &ProfileDescriptor,
+    leading: usize,
+    outputs: usize,
+    trailing: usize,
+) -> Result<Vec<u8>, C23OperandProbeSourceError> {
+    if profile != current_profile() {
+        return Err(C23OperandProbeSourceError::UnsupportedProfile);
+    }
+    if !(1..=16).contains(&outputs) {
+        return Err(C23OperandProbeSourceError::InvalidOutputCount {
+            count: outputs,
+        });
+    }
+    let invalid = C23OperandProbeSourceError::InvalidDiscardedReads {
+        leading,
+        outputs,
+        trailing,
+    };
+    let initial_noops = 10usize.checked_sub(leading).ok_or(invalid)?;
+    if leading
+        .checked_add(outputs)
+        .and_then(|count| count.checked_add(trailing))
+        .is_none_or(|count| count > 16)
+    {
+        return Err(invalid);
+    }
+    let operations = repeat_n(profile.input_instruction(), leading)
+        .chain(repeat_n(b'o', initial_noops))
+        .chain(*b"j")
+        .chain(b"*jooo".repeat(9))
+        .chain([
+            profile.input_instruction(),
+            b'j',
+            b'o',
+            b'o',
+            b'o',
+            b'p',
+            b'p',
+        ])
+        .chain(repeat_n(profile.output_instruction(), outputs))
+        .chain(repeat_n(profile.input_instruction(), trailing))
+        .chain(*b"v")
+        .chain(repeat(b'o'));
+    let mut source = operations
+        .take(89)
+        .enumerate()
+        .map(|(position, opcode)| graphical(position, opcode))
+        .collect::<Result<Vec<_>, _>>()?;
+    source.extend_from_slice(b"Iy");
     admit_c23_probe_graphical_source(&source)?;
     Ok(source)
 }
