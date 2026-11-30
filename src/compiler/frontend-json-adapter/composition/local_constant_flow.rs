@@ -381,6 +381,9 @@ impl<'node> Flow<'node> {
         if self.peek()?.kind == "unary-expression" {
             return self.negated_condition(parent, depth);
         }
+        if self.peek()?.kind == "cast-expression" {
+            return self.signed_boolean_cast(parent, depth);
+        }
         let comparison = self.take(parent, "binary-expression")?;
         if matches!(comparison.operation.as_deref(), Some("&&" | "||")) {
             return self.logical_condition(comparison, depth);
@@ -462,21 +465,14 @@ impl<'node> Flow<'node> {
         match arm.kind.as_str() {
             "compound-statement" => {
                 let scope = self.take(statement.id, "compound-statement")?;
-                // A braced arm starts exactly after `) {` or `} else {`.
-                // Pin both byte and column geometry: a forged brace span
-                // must never grant its nested switch a fabricated scope.
                 if !clean(scope)
                     || (scope.span.end.byte == statement.span.end.byte
                         && scope.span.end != statement.span.end)
-                    || previous.span.end.line != scope.span.begin.line
-                    || scope.span.begin.byte.checked_sub(previous_end)
-                        != Some(opening_gap)
-                    || scope
-                        .span
-                        .begin
-                        .column
-                        .checked_sub(previous.span.end.column)
-                        != Some(opening_gap)
+                    || !self.conditional_braced_gap(
+                        scope,
+                        previous,
+                        opening_gap,
+                    )
                 {
                     return None;
                 }
@@ -513,6 +509,34 @@ impl<'node> Flow<'node> {
             },
             _ => None,
         }
+    }
+
+    fn conditional_braced_gap(
+        &self,
+        scope: &Node,
+        previous: &Node,
+        opening_gap: u32,
+    ) -> bool {
+        // A direct loop-exit span omits its semicolon. Only authenticated
+        // source can prove the `; else {` gap, including intervening trivia.
+        if opening_gap == 6
+            && matches!(
+                previous.kind.as_str(),
+                "break-statement" | "continue-statement"
+            )
+        {
+            return self.source_authenticated;
+        }
+        // Otherwise pin both byte and column geometry.
+        previous.span.end.line == scope.span.begin.line
+            && scope.span.begin.byte.checked_sub(previous.span.end.byte)
+                == Some(opening_gap)
+            && scope
+                .span
+                .begin
+                .column
+                .checked_sub(previous.span.end.column)
+                == Some(opening_gap)
     }
 
     fn conditional_else(
@@ -922,6 +946,7 @@ impl<'node> Flow<'node> {
         let (value, expression) =
             self.condition_expression(grouped.id, depth.checked_add(1)?)?;
         if grouped.type_name.as_deref() != Some("i32")
+            || grouped.type_name != expression.type_name
             || !bare_typed_node(grouped)
             || !span_within(&grouped.span, &expression.span)
             || grouped.span.begin.byte >= expression.span.begin.byte
@@ -1304,6 +1329,23 @@ impl<'node> Flow<'node> {
     }
 
     /// Prove skipped syntax on shadow state without publishing its effects.
+    // Explicit same-width signed casts preserve a proven C Boolean's 0/1
+    // value. Never treat a conversion of an arbitrary unsigned scalar as
+    // a signed Boolean, and never trust a claimed evaluated constant.
+    fn signed_boolean_cast(
+        &mut self,
+        parent: u32,
+        depth: usize,
+    ) -> Option<(bool, &'node Node)> {
+        if !self.source_authenticated {
+            return None;
+        }
+        let cast = self.take(parent, "cast-expression")?;
+        let (value, operand) =
+            self.condition_expression(cast.id, depth.checked_add(1)?)?;
+        signed_boolean_cast_shape(cast, operand).then_some((value, cast))
+    }
+
     fn skip_loop_body(&mut self, loop_body: &Node) -> Option<()> {
         let starting_locals = self.locals.clone();
         let starting_outputs = self.outputs.len();
@@ -1500,7 +1542,12 @@ impl<'node> Flow<'node> {
         let mut logical_guards = Vec::new();
         let mut comparison = guard;
         while matches!(comparison.operation.as_deref(), Some("&&" | "||")) {
-            if logical_guards.len() >= MAX_STATIC_FOR_EXTRA_GUARDS {
+            // OR changes the termination condition without changing its
+            // source geometry. Require the authenticated operator token.
+            if logical_guards.len() >= MAX_STATIC_FOR_EXTRA_GUARDS
+                || (comparison.operation.as_deref() == Some("||")
+                    && !self.source_authenticated)
+            {
                 return None;
             }
             logical_guards.push(comparison);
@@ -2654,6 +2701,9 @@ impl<'node> Flow<'node> {
             "unary-expression" => {
                 self.unselected_negated_condition(parent, depth)
             },
+            "cast-expression" => {
+                self.unselected_signed_boolean_cast(parent, depth)
+            },
             "binary-expression" => {
                 let comparison = self.take(parent, "binary-expression")?;
                 let operation = comparison.operation.as_deref()?;
@@ -2729,16 +2779,21 @@ impl<'node> Flow<'node> {
         if depth >= MAX_EXPRESSION_DEPTH {
             return None;
         }
-        if self.peek()?.kind == "parenthesized-expression" {
-            return self.unselected_grouped_expression(parent, depth);
-        }
-        if self.peek()?.kind == "unary-expression" {
-            // A skipped unary expression remains source-authenticated,
-            // without evaluating its potentially undefined operand.
-            return self.unselected_unary_expression(parent, depth);
-        }
-        if self.peek()?.kind == "conditional-expression" {
-            return self.unselected_conditional(parent, depth);
+        match self.peek()?.kind.as_str() {
+            "parenthesized-expression" => {
+                return self.unselected_grouped_expression(parent, depth);
+            },
+            "unary-expression" => {
+                // Authenticate the shape without evaluating its operand.
+                return self.unselected_unary_expression(parent, depth);
+            },
+            "conditional-expression" => {
+                return self.unselected_conditional(parent, depth);
+            },
+            "cast-expression" => {
+                return self.unselected_unsigned_cast(parent, depth);
+            },
+            _ => (),
         }
         let binary = self.take(parent, "binary-expression")?;
         let operator = binary.operation.as_deref()?;
@@ -2771,6 +2826,7 @@ impl<'node> Flow<'node> {
             depth.checked_add(1)?,
         )?;
         (grouped.type_name.as_deref() == Some("i32")
+            && grouped.type_name == expression.type_name
             && bare_typed_node(grouped)
             && span_within(&grouped.span, &expression.span)
             && grouped.span.begin.byte < expression.span.begin.byte
@@ -2837,6 +2893,20 @@ impl<'node> Flow<'node> {
             .then_some(negation)
     }
 
+    fn unselected_signed_boolean_cast(
+        &mut self,
+        parent: u32,
+        depth: usize,
+    ) -> Option<&'node Node> {
+        if !self.source_authenticated {
+            return None;
+        }
+        let cast = self.take(parent, "cast-expression")?;
+        let operand = self
+            .unselected_condition_expression(cast.id, depth.checked_add(1)?)?;
+        signed_boolean_cast_shape(cast, operand).then_some(cast)
+    }
+
     fn unselected_unary_expression(
         &mut self,
         parent: u32,
@@ -2848,26 +2918,68 @@ impl<'node> Flow<'node> {
         checked_unsigned_unary_span(unary, operand).then_some(unary)
     }
 
+    // A skipped unsigned conversion cannot evaluate its operand. Require
+    // the same source-authenticated shapes as the selected path, but never
+    // trust a claimed constant when strict evaluation has failed.
+    fn unselected_unsigned_cast(
+        &mut self,
+        parent: u32,
+        depth: usize,
+    ) -> Option<&'node Node> {
+        if !self.source_authenticated {
+            return None;
+        }
+        let cast = self.take(parent, "cast-expression")?;
+        if cast.constant_integer.is_some() {
+            return None;
+        }
+        let child_depth = depth.checked_add(1)?;
+        match self.peek()?.type_name.as_deref()? {
+            "u32" => {
+                let operand =
+                    self.unselected_expression(cast.id, child_depth)?;
+                unsigned_identity_cast_shape(cast, operand).then_some(cast)
+            },
+            "i32" => {
+                let predicate =
+                    self.unselected_condition_expression(cast.id, child_depth)?;
+                unsigned_boolean_cast_shape(cast, predicate, true)
+                    .then_some(cast)
+            },
+            _ => None,
+        }
+    }
+
     fn unsigned_cast(
         &mut self,
         parent: u32,
         depth: usize,
     ) -> Option<(u32, &'node Node)> {
         let cast = self.take(parent, "cast-expression")?;
+        // A source-authenticated conversion between unsigned C32 scalar
+        // types preserves all bits, even when Clang inserts another cast
+        // for an equal-width unsigned int/long rank conversion.
+        if self.source_authenticated
+            && self.peek()?.type_name.as_deref() == Some("u32")
+            && matches!(
+                cast.operation.as_deref(),
+                Some("integral-cast" | "no-op")
+            )
+        {
+            return self.unsigned_identity_cast(cast, depth);
+        }
         if cast.operation.as_deref() == Some("integral-cast") {
             // Pinned Clang attaches the evaluated unsigned value to
-            // an implicit cast from an unsuffixed, nonnegative int
-            // literal. Prove both the i32 leaf and its exact shared
-            // source span; no signed arithmetic or explicit cast is
-            // admitted by this narrow conversion.
+            // a cast from a nonnegative int literal. Prove the i32
+            // leaf, the exact value, and either its shared source span
+            // or a source-authenticated explicit unsigned type prefix.
+            // This does not admit general signed arithmetic.
             if self.peek()?.kind == "integer-literal" {
                 return self.unsigned_literal_cast(cast);
             }
-            // Clang's implicit int -> unsigned conversion for a C
-            // comparison stores exactly 0U or 1U. Require an i32
-            // Boolean subtree and identical source spans: an
-            // explicit cast or unrelated signed conversion must
-            // not acquire this proof by being truthy.
+            // A conversion of a proven C Boolean expression stores exactly
+            // 0U or 1U. Authenticate an explicit type prefix through source
+            // preflight; unrelated signed expressions are not Booleans.
             if !typed_operator(cast, "integral-cast")
                 || self.peek()?.type_name.as_deref() != Some("i32")
             {
@@ -2875,8 +2987,12 @@ impl<'node> Flow<'node> {
             }
             let (selected, predicate) =
                 self.condition_expression(cast.id, depth.checked_add(1)?)?;
-            return (cast.span == predicate.span)
-                .then_some((u32::from(selected), cast));
+            return unsigned_boolean_cast_shape(
+                cast,
+                predicate,
+                self.source_authenticated,
+            )
+            .then_some((u32::from(selected), cast));
         }
         if !typed_operator(cast, "lvalue-to-rvalue") {
             return None;
@@ -2920,6 +3036,23 @@ impl<'node> Flow<'node> {
         Some((selected, comparison))
     }
 
+    fn unsigned_identity_cast(
+        &mut self,
+        cast: &'node Node,
+        depth: usize,
+    ) -> Option<(u32, &'node Node)> {
+        let (value, operand) =
+            self.expression(cast.id, depth.checked_add(1)?)?;
+        if !unsigned_identity_cast_shape(cast, operand)
+            || cast.constant_integer.as_deref().is_some_and(|constant| {
+                constant.parse::<u32>().ok() != Some(value)
+            })
+        {
+            return None;
+        }
+        Some((value, cast))
+    }
+
     fn unsigned_literal_cast(
         &mut self,
         cast: &'node Node,
@@ -2934,8 +3067,9 @@ impl<'node> Flow<'node> {
             || cast.constant_integer.as_deref()
                 != leaf.constant_integer.as_deref()
             || !bare_cast_metadata(cast)
-            || cast.span != leaf.span
             || !span_within(&cast.span, &leaf.span)
+            || cast.span.end != leaf.span.end
+            || (!self.source_authenticated && cast.span != leaf.span)
         {
             return None;
         }
@@ -3218,6 +3352,47 @@ fn checked_u32_binary(operator: &str, left: u32, right: u32) -> Option<u32> {
         "|" => Some(left | right),
         _ => None,
     }
+}
+
+// Only source-backed C32 unsigned-to-unsigned conversions are identities.
+// A no-op cast has explicit type tokens; an implicit rank conversion shares
+// its operand's span. Physical source preflight authenticates both forms.
+fn unsigned_identity_cast_shape(cast: &Node, operand: &Node) -> bool {
+    cast.type_name.as_deref() == Some("u32")
+        && operand.type_name.as_deref() == Some("u32")
+        && bare_cast_metadata(cast)
+        && matches!(cast.operation.as_deref(), Some("integral-cast" | "no-op"))
+        && span_within(&cast.span, &operand.span)
+        && cast.span.end == operand.span.end
+        && (cast.operation.as_deref() != Some("no-op")
+            || cast.span.begin != operand.span.begin)
+}
+
+// Only a proven i32 Boolean subtree can acquire this conversion. Explicit
+// prefixes require the source-token preflight; JSON-only callers may still
+// use the original implicit conversion with an identical operand span.
+fn unsigned_boolean_cast_shape(
+    cast: &Node,
+    predicate: &Node,
+    source_authenticated: bool,
+) -> bool {
+    typed_operator(cast, "integral-cast")
+        && predicate.type_name.as_deref() == Some("i32")
+        && span_within(&cast.span, &predicate.span)
+        && cast.span.end == predicate.span.end
+        && (source_authenticated || cast.span == predicate.span)
+}
+
+// The source-token preflight verifies the complete explicit signed type
+// spelling. No arbitrary i32 arithmetic or unsigned-to-signed conversion
+// is introduced by this identity over an independently proven Boolean.
+fn signed_boolean_cast_shape(cast: &Node, predicate: &Node) -> bool {
+    clean_i32_operator(cast)
+        && predicate.type_name.as_deref() == Some("i32")
+        && matches!(cast.operation.as_deref(), Some("integral-cast" | "no-op"))
+        && span_within(&cast.span, &predicate.span)
+        && cast.span.begin.byte < predicate.span.begin.byte
+        && cast.span.end == predicate.span.end
 }
 
 /// An implicit C integral conversion must not hide side effects or unrelated
