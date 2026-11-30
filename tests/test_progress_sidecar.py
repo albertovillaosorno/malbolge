@@ -41,6 +41,7 @@ from dataclasses import dataclass
 from dataclasses import replace
 import errno
 from hashlib import sha256
+from importlib import import_module
 from io import StringIO
 import json
 import os
@@ -56,6 +57,7 @@ from typing import TYPE_CHECKING
 from typing import cast
 from typing import final
 from typing import override
+from urllib.parse import quote_from_bytes
 from urllib.parse import unquote_to_bytes
 
 import pytest
@@ -307,9 +309,15 @@ def cleanup_then_maybe_crash(temporary, destination, *, durable, identity):
     result = original_cleanup_immutable(
         temporary, destination, durable=durable, identity=identity
     )
-    if durable and boundary == "after-checkpoint-cleanup" and publication_count == 1:
+    if (
+        durable and boundary == "after-checkpoint-cleanup"
+        and publication_count == 1
+    ):
         os._exit(exit_code)
-    if durable and boundary == "after-partial-cleanup" and publication_count == 2:
+    if (
+        durable and boundary == "after-partial-cleanup"
+        and publication_count == 2
+    ):
         os._exit(exit_code)
     return result
 
@@ -1454,7 +1462,7 @@ def test_operator_contains_unexpected_dependency_faults(
         if mode in producers:
             context.setattr(progress, producers[mode], fail_dependency)
         assert progress.main(invocations[mode]) == 1
-    assert output.getvalue() == ""
+    assert not output.getvalue()
     assert prefixes[mode] in error.getvalue()
     assert failure_type.__name__ in error.getvalue()
 
@@ -1854,7 +1862,10 @@ def test_checkpoint_parser_binds_substituted_json_to_source(
         source = b'{"schema":"one","schema":"two"}'
         diagnostic = "duplicate progress JSON key"
 
-    monkeypatch.setattr(json, "loads", lambda _text, **_kwargs: forged)
+    def forged_loader(_text: object, **_kwargs: object) -> dict[str, object]:
+        return forged
+
+    monkeypatch.setattr(json, "loads", forged_loader)
     decoder = cast(
         "Callable[[bytes], object]",
         vars(progress)["_decode_portable_checkpoint_document"],
@@ -2110,13 +2121,15 @@ def test_progress_writer_foreign_return_is_typed_before_comparison(
     """A foreign text receipt cannot run equality or encoding hooks."""
 
     class ForeignWriterText:
+        @override
         def __eq__(self, _other: object) -> bool:
             pytest.fail("foreign writer equality hook executed")
 
+    def foreign_writer(_value: object, **_kwargs: object) -> ForeignWriterText:
+        return ForeignWriterText()
+
     with monkeypatch.context() as patch:
-        patch.setattr(
-            json, "dumps", lambda _value, **_kwargs: ForeignWriterText()
-        )
+        patch.setattr(json, "dumps", foreign_writer)
         with pytest.raises(
             ERROR, match="canonical JSON encoder provider differs from source"
         ):
@@ -2931,6 +2944,7 @@ class ForeignOpenedDescriptor:
     """Foreign descriptor whose coercion must never reach OS operations."""
 
     def __index__(self) -> int:
+        """Reject attempts to coerce the foreign descriptor."""
         raise AssertionError("foreign descriptor coerced")
 
 
@@ -6174,6 +6188,80 @@ def test_read_preserves_primary_error_under_hostile_filesystem_formatter(
     assert caught.value.__cause__ is failure
 
 
+@pytest.mark.parametrize("attribute", ["args", "__notes__"])
+def test_foreign_read_exception_descriptors_are_not_invoked(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    attribute: str,
+) -> None:
+    """Foreign descriptors must not replace failure or discard native notes."""
+
+    class ForeignReadError(OSError):
+        pass
+
+    failure = ForeignReadError("injected read failure")
+    failure.add_note("native cleanup receipt")
+    observed: list[str] = []
+
+    def foreign_descriptor(_error: ForeignReadError) -> object:
+        observed.append(attribute)
+        raise AssertionError("foreign exception descriptor was invoked")
+
+    def fail_read(*_args: object, **_kwargs: object) -> bytes:
+        raise failure
+
+    with monkeypatch.context() as context:
+        context.setattr(
+            ForeignReadError,
+            attribute,
+            property(foreign_descriptor),
+            raising=False,
+        )
+        context.setattr(progress, "_read_regular_bytes", fail_read)
+        with pytest.raises(
+            ERROR, match="progress sidecar is unavailable: ForeignReadError"
+        ) as caught:
+            _ = progress.read(tmp_path / PROGRESS_NAME)
+    assert caught.value.__cause__ is failure
+    assert getattr(caught.value, "__notes__", None) == [
+        "native cleanup receipt"
+    ]
+    assert not observed
+
+
+def test_foreign_exception_note_dictionary_get_is_not_invoked(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An exception's dict subclass cannot replace native note retrieval."""
+
+    class ForeignNotes(dict[str, object]):
+        pass
+
+    failure = OSError("injected read failure")
+    failure.__dict__ = ForeignNotes({"__notes__": ["native cleanup receipt"]})
+    observed: list[str] = []
+
+    def foreign_get(_mapping: ForeignNotes, key: str) -> object:
+        observed.append(key)
+        raise AssertionError("foreign exception note lookup was invoked")
+
+    def fail_read(*_args: object, **_kwargs: object) -> bytes:
+        raise failure
+
+    with monkeypatch.context() as context:
+        context.setattr(ForeignNotes, "get", foreign_get)
+        context.setattr(progress, "_read_regular_bytes", fail_read)
+        with pytest.raises(
+            ERROR, match="progress sidecar is unavailable"
+        ) as caught:
+            _ = progress.read(tmp_path / PROGRESS_NAME)
+    assert caught.value.__cause__ is failure
+    assert getattr(caught.value, "__notes__", None) == [
+        "native cleanup receipt"
+    ]
+    assert not observed
+
+
 @pytest.mark.parametrize(
     "mode", ["inspect", "checkpoint-info", "extract", "follow", "help"]
 )
@@ -7465,9 +7553,11 @@ def test_progress_payload_write_rejects_hostile_count_without_formatting(
     """Untrusted write results cannot format arbitrary objects on failure."""
 
     class HostileCount:
+        @override
         def __str__(self) -> str:
             raise AssertionError("untrusted write count was formatted")
 
+        @override
         def __repr__(self) -> str:
             raise AssertionError("untrusted write count was represented")
 
@@ -7482,7 +7572,7 @@ def test_progress_payload_write_rejects_hostile_count_without_formatting(
     def hostile_fdopen(descriptor: int, mode: str) -> HostileCountStream:
         assert mode == "wb"
         opened.append(descriptor)
-        return HostileCountStream(descriptor, False)
+        return HostileCountStream(descriptor, accepted=False)
 
     checkpoint = b"durable-checkpoint-bytes"
     sidecar = _sidecar(tmp_path)
@@ -13003,7 +13093,7 @@ def test_summary_accepts_source_faithful_percent_encoder_delegate(
     """An adapter preserving exact canonical path text remains admissible."""
     sidecar = _sidecar(tmp_path)
     expected = progress.render_summary(sidecar)
-    native = progress.quote_from_bytes
+    native = quote_from_bytes
 
     def delegated_encoder(raw: bytes, *, safe: str) -> str:
         return native(raw, safe=safe)
@@ -14792,12 +14882,11 @@ def test_writer_lock_rejects_noncanonical_acquisition_receipt(
 ) -> None:
     """A forged flock success cannot enter the unprotected writer body."""
     candidate = _sidecar(tmp_path)
-    real_import = progress.import_module
-    real_module = real_import("fcntl")
+    real_module = import_module("fcntl")
 
     class ForgedLockModule:
-        LOCK_EX = real_module.LOCK_EX
-        LOCK_UN = real_module.LOCK_UN
+        LOCK_EX: int = cast("int", vars(real_module)["LOCK_EX"])
+        LOCK_UN: int = cast("int", vars(real_module)["LOCK_UN"])
 
         @staticmethod
         def flock(descriptor: int, operation: int) -> object:
@@ -14826,13 +14915,12 @@ def test_writer_lock_rejects_noncanonical_release_receipt_after_commit(
     """An untrusted release result cannot certify lock teardown success."""
     candidate = _sidecar(tmp_path)
     destination = Path(candidate.progress_path)
-    real_import = progress.import_module
-    real_module = real_import("fcntl")
-    real_flock = cast("Callable[[int, int], None]", real_module.flock)
+    real_module = import_module("fcntl")
+    real_flock = cast("Callable[[int, int], None]", vars(real_module)["flock"])
 
     class ForgedReleaseModule:
-        LOCK_EX = real_module.LOCK_EX
-        LOCK_UN = real_module.LOCK_UN
+        LOCK_EX: int = cast("int", vars(real_module)["LOCK_EX"])
+        LOCK_UN: int = cast("int", vars(real_module)["LOCK_UN"])
 
         @staticmethod
         def flock(descriptor: int, operation: int) -> object:
@@ -15125,15 +15213,15 @@ def test_windows_writer_lock_rejects_noncanonical_seek_receipt(
     lock_calls: list[tuple[int, int, int]] = []
 
     class LockModule:
-        LK_LOCK = 1
-        LK_UNLCK = 2
+        LK_LOCK: int = 1
+        LK_UNLCK: int = 2
 
         @staticmethod
         def locking(fd: int, mode: int, count: int) -> None:
             lock_calls.append((fd, mode, count))
 
     class SeekStream:
-        calls = 0
+        calls: int = 0
 
         @staticmethod
         def fileno() -> int:
@@ -15175,8 +15263,8 @@ def test_windows_writer_lock_admits_native_zero_seek_and_none_lock(
     calls: list[tuple[int, int, int]] = []
 
     class LockModule:
-        LK_LOCK = 1
-        LK_UNLCK = 2
+        LK_LOCK: int = 1
+        LK_UNLCK: int = 2
 
         @staticmethod
         def locking(fd: int, mode: int, count: int) -> None:
@@ -15221,8 +15309,8 @@ def test_windows_writer_lock_rejects_noncanonical_lock_receipt(
     calls: list[int] = []
 
     class LockModule:
-        LK_LOCK = 1
-        LK_UNLCK = 2
+        LK_LOCK: int = 1
+        LK_UNLCK: int = 2
 
         @staticmethod
         def locking(fd: int, mode: int, count: int) -> object:
@@ -15354,7 +15442,8 @@ def test_writer_lock_rejects_forged_release_callback_completion_after_commit(
 
         def release() -> None:
             genuine_release()
-            return cast("None", cast("object", False))
+            forged_receipt = False
+            return cast("None", cast("object", forged_receipt))
 
         return release
 
@@ -15431,7 +15520,7 @@ def test_noncanonical_payload_flush_receipt_rejects_publication(
 
     class ForgedFlushStream:
         def __init__(self, stream: BinaryIO) -> None:
-            self.stream = stream
+            self.stream: BinaryIO = stream
 
         def write(self, payload: bytes) -> int:
             return self.stream.write(payload)
@@ -15486,7 +15575,7 @@ def test_payload_stream_rejects_sync_on_unrelated_descriptor(
 
     class MisboundOutputStream:
         def __init__(self, real_stream: BinaryIO) -> None:
-            self.real_stream = real_stream
+            self.real_stream: BinaryIO = real_stream
 
         def write(self, payload: bytes) -> int:
             return self.real_stream.write(payload)
@@ -15924,9 +16013,11 @@ def test_unexpected_lock_cleanup_fault_does_not_mask_body_error(
             else "_close_writer_lock_stream",
             failing_release if site == "release" else failing_close,
         )
-        with pytest.raises(ERROR, match="lock body rejection") as captured:
-            with writer_lock(tmp_path / PROGRESS_NAME):
-                raise primary
+        with (
+            pytest.raises(ERROR, match="lock body rejection") as captured,
+            writer_lock(tmp_path / PROGRESS_NAME),
+        ):
+            raise primary
     assert captured.value is primary
     assert getattr(primary, "__notes__", None) == [
         f"writer lock {site} also failed: {fault_type.__name__}"
@@ -16667,7 +16758,7 @@ def _with_forged_native_stat_field(
         *genuine,
         genuine.st_atime,
         genuine.st_mtime,
-        genuine.st_ctime,
+        genuine.st_ctime_ns / 1_000_000_000,
         genuine.st_atime_ns,
         genuine.st_mtime_ns,
         genuine.st_ctime_ns,
@@ -16695,17 +16786,21 @@ def test_native_stat_receipt_rejects_noninteger_fields_before_dispatch(
     """An authentic structseq wrapper cannot launder arbitrary Python fields."""
     observed: list[str] = []
 
+    @final
     class ForeignInteger(int):
         __hash__ = int.__hash__
 
+        @override
         def __eq__(self, other: object) -> bool:
             observed.append("eq")
             raise AssertionError
 
+        @override
         def __lt__(self, other: object) -> bool:
             observed.append("lt")
             raise AssertionError
 
+        @override
         def __and__(self, other: object) -> int:
             observed.append("and")
             raise AssertionError
@@ -16742,6 +16837,7 @@ def test_writer_lock_rejects_foreign_native_stat_nlink_without_publication(
     observed: list[str] = []
 
     class ForeignLinkCount(int):
+        @override
         def __ne__(self, other: object) -> bool:
             observed.append("ne")
             raise AssertionError
@@ -17159,10 +17255,12 @@ def test_writer_publication_lock_rejects_suppressed_body_failure(
     publication_lock = cast(
         "Callable[[Path], object]", vars(progress)["_writer_publication_lock"]
     )
+
+    def suppressing_lock(_path: Path) -> SuppressingWriterLock:
+        return SuppressingWriterLock()
+
     with monkeypatch.context() as context:
-        context.setattr(
-            progress, "_writer_lock", lambda _: SuppressingWriterLock()
-        )
+        context.setattr(progress, "_writer_lock", suppressing_lock)
         with (
             pytest.raises(failure_type) as caught,
             cast("AbstractContextManager[object]", publication_lock(lock_path)),
@@ -17194,10 +17292,11 @@ def test_pointer_write_rejects_suppressed_writer_lock_preflight(
     def fail_preflight(*_args: object) -> None:
         raise primary
 
+    def suppressing_lock(_path: Path) -> SuppressingWriterLock:
+        return SuppressingWriterLock()
+
     with monkeypatch.context() as context:
-        context.setattr(
-            progress, "_writer_lock", lambda _: SuppressingWriterLock()
-        )
+        context.setattr(progress, "_writer_lock", suppressing_lock)
         context.setattr(progress, "_validate_existing_pointer", fail_preflight)
         with pytest.raises(ERROR) as caught:
             _ = progress.write_atomic(sidecar)
@@ -17226,8 +17325,12 @@ def test_writer_publication_lock_preserves_body_error_over_foreign_exit_fault(
     publication_lock = cast(
         "Callable[[Path], object]", vars(progress)["_writer_publication_lock"]
     )
+
+    def failing_lock(_path: Path) -> FailingWriterLock:
+        return FailingWriterLock()
+
     with monkeypatch.context() as context:
-        context.setattr(progress, "_writer_lock", lambda _: FailingWriterLock())
+        context.setattr(progress, "_writer_lock", failing_lock)
         with (
             pytest.raises(ERROR) as caught,
             cast("AbstractContextManager[object]", publication_lock(tmp_path)),

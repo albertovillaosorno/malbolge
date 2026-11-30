@@ -72,12 +72,18 @@ from urllib.parse import quote_from_bytes
 if TYPE_CHECKING:
     from collections.abc import Callable
     from collections.abc import Generator
+    from collections.abc import Iterable
+    from types import GetSetDescriptorType
+    from typing import BinaryIO
 
 _NATIVE_PATH_TYPE: Final = type(Path())
 _NATIVE_JSON_DECODER: Final = json.JSONDecoder
 _NATIVE_JSON_ENCODER: Final = json.JSONEncoder
 _NATIVE_PERCENT_ENCODER: Final = quote_from_bytes
 _NATIVE_FSENCODE: Final = os.fsencode
+_EXCEPTION_DICT: Final = cast(
+    "GetSetDescriptorType", BaseException.__dict__["__dict__"]
+)
 SCHEMA_ID: Final = "malbolge-progress-v1"
 CHECKPOINT_SCHEMA_ID: Final = "malbolge-checkpoint-v1"
 COMPATIBILITY_PREFIX: Final = "malbolge-progress-compat-v1:sha256:"
@@ -539,6 +545,26 @@ class ProgressWriteLimiter:
                 mandatory = True
         return mandatory
 
+    def _record_failed_commit(
+        self,
+        error: ProgressSidecarCommittedError,
+        now: int,
+        candidate: ProgressSidecar,
+    ) -> None:
+        try:
+            committed_path = self._admit_writer_path(
+                error.published_path, candidate
+            )
+        except ProgressSidecarError as receipt_error:
+            raise receipt_error from error
+        try:
+            self._record_committed(committed_path, now, candidate)
+        except ProgressSidecarCommittedError as clock_error:
+            BaseException.add_note(
+                error,
+                f"limiter clock also failed: {_host_error_detail(clock_error)}",
+            )
+
     def publish(self, sidecar: ProgressSidecar) -> Path | None:
         """Publish one sidecar only when its lifecycle requires or permits it.
 
@@ -553,10 +579,11 @@ class ProgressWriteLimiter:
         Returns:
             Canonical progress path when published, otherwise ``None``.
 
-        A post-commit clock failure retains the committed path for recovery.
+        Invalid sidecar admission raises a ProgressSidecarError.
 
         Raises:
-            ProgressSidecarError: Sidecar admission or publication fails.
+            ProgressSidecarCommittedError: Publication or the limiter clock
+                fails after the path is committed.
 
         """
         validated = validate(sidecar)
@@ -580,20 +607,7 @@ class ProgressWriteLimiter:
         try:
             destination = write_atomic(validated)
         except ProgressSidecarCommittedError as error:
-            try:
-                committed_path = self._admit_writer_path(
-                    error.published_path, validated
-                )
-            except ProgressSidecarError as receipt_error:
-                raise receipt_error from error
-            try:
-                self._record_committed(committed_path, now, validated)
-            except ProgressSidecarCommittedError as clock_error:
-                BaseException.add_note(
-                    error,
-                    "limiter clock also failed: "
-                    f"{_host_error_detail(clock_error)}",
-                )
+            self._record_failed_commit(error, now, validated)
             raise
         committed_path = self._admit_writer_path(destination, validated)
         self._record_committed(committed_path, now, validated)
@@ -696,6 +710,89 @@ def _fail(message: str) -> Never:
     raise ProgressSidecarError(message)
 
 
+_NATIVE_ERROR_TYPES: Final = (
+    OSError,
+    FileNotFoundError,
+    FileExistsError,
+    PermissionError,
+    IsADirectoryError,
+    NotADirectoryError,
+    BlockingIOError,
+    BrokenPipeError,
+    TimeoutError,
+    ValueError,
+    RecursionError,
+    RuntimeError,
+    AttributeError,
+    TypeError,
+    UnicodeEncodeError,
+    UnicodeDecodeError,
+    BinasciiError,
+    _DirectoryCloseAfterSyncError,
+    ProgressSidecarError,
+    ProgressSidecarCommittedError,
+    ProgressSidecarDurabilityError,
+)
+
+
+def _native_type_is_one_of(
+    value: object, allowed: tuple[type[object], ...]
+) -> bool:
+    # Identity avoids invoking a foreign type's equality or hash methods.
+    return any(type(value) is kind for kind in allowed)
+
+
+def _native_os_error_fields(error: OSError) -> bool:
+    return all(
+        _native_type_is_one_of(value, (str, bytes, type(None)))
+        for value in (
+            cast("object", error.filename),
+            cast("object", error.filename2),
+            error.strerror,
+        )
+    )
+
+
+def _native_field_types_match(
+    fields: tuple[object, ...], expected: tuple[type[object], ...]
+) -> bool:
+    return all(
+        type(value) is kind
+        for value, kind in zip(fields, expected, strict=True)
+    )
+
+
+def _native_unicode_error_fields(
+    error: UnicodeEncodeError | UnicodeDecodeError,
+) -> bool:
+    fields = (error.encoding, error.reason, error.start, error.end)
+    return _native_field_types_match(fields, (str, str, int, int)) and (
+        _native_type_is_one_of(error.object, (str, bytes))
+    )
+
+
+def _native_json_error_fields(error: json.JSONDecodeError) -> bool:
+    fields = (error.msg, error.doc, error.pos, error.lineno, error.colno)
+    return _native_field_types_match(fields, (str, str, int, int, int))
+
+
+def _native_error_fields(error: BaseException) -> bool:
+    if not _native_type_is_one_of(error, _NATIVE_ERROR_TYPES):
+        return False
+    arguments = cast("tuple[object, ...]", error.args)
+    if not all(
+        _native_type_is_one_of(arg, (str, int, bytes, type(None)))
+        for arg in arguments
+    ):
+        return False
+    return (
+        not isinstance(error, OSError) or _native_os_error_fields(error)
+    ) and (
+        not isinstance(error, (UnicodeEncodeError, UnicodeDecodeError))
+        or _native_unicode_error_fields(error)
+    )
+
+
 def _host_error_detail(error: BaseException) -> str:
     """Render trusted native error detail without running foreign formatters.
 
@@ -703,82 +800,41 @@ def _host_error_detail(error: BaseException) -> str:
         A native exception's message, or only the foreign exception type.
 
     """
-    kind = type(error)
-    arguments = cast(
-        "tuple[object, ...]", BaseException.__getattribute__(error, "args")
-    )
-    native_types = (
-        OSError,
-        FileNotFoundError,
-        FileExistsError,
-        PermissionError,
-        IsADirectoryError,
-        NotADirectoryError,
-        BlockingIOError,
-        BrokenPipeError,
-        TimeoutError,
-        ValueError,
-        RecursionError,
-        RuntimeError,
-        AttributeError,
-        TypeError,
-        UnicodeEncodeError,
-        UnicodeDecodeError,
-        BinasciiError,
-        _DirectoryCloseAfterSyncError,
-        ProgressSidecarError,
-        ProgressSidecarCommittedError,
-        ProgressSidecarDurabilityError,
-    )
-    if kind in native_types and all(
-        type(arg) in (str, int, bytes, type(None)) for arg in arguments
-    ):
-        if isinstance(error, OSError) and not all(
-            type(value) in (str, bytes, type(None))
-            for value in (
-                cast("object", error.filename),
-                cast("object", error.filename2),
-                error.strerror,
-            )
-        ):
-            return kind.__name__
-        if isinstance(error, (UnicodeEncodeError, UnicodeDecodeError)) and not (
-            type(error.encoding) is str
-            and type(error.reason) is str
-            and type(error.start) is int
-            and type(error.end) is int
-            and type(error.object) in (str, bytes)
-        ):
-            return kind.__name__
+    if _native_error_fields(error):
         return str(error)
-    if (
-        isinstance(error, json.JSONDecodeError)
-        and kind is json.JSONDecodeError
-        and (
-            type(error.msg) is str
-            and type(error.doc) is str
-            and type(error.pos) is int
-            and type(error.lineno) is int
-            and type(error.colno) is int
-        )
-    ):
+    if type(error) is json.JSONDecodeError and _native_json_error_fields(error):
         return str(error)
-    return kind.__name__
+    return type(error).__name__
 
 
-def _fail_with_source(message: str, source: Exception) -> Never:
-    """Wrap untrusted I/O while retaining its cause and close-failure notes."""
+def _host_error_message(prefix: str, error: BaseException) -> str:
+    return f"{prefix}: {_host_error_detail(error)}"
+
+
+def _failure_with_source(
+    message: str, source: Exception
+) -> ProgressSidecarError:
+    """Prepare a typed failure with the source's native cleanup notes.
+
+    Returns:
+        A new typed error retaining any admitted native cleanup notes.
+
+    """
     failure = ProgressSidecarError(message)
-    try:
-        notes: object = cast(
-            "object", BaseException.__getattribute__(source, "__notes__")
-        )
-    except BaseException:
-        notes = None
+    # Use the base exception's storage descriptor, not a foreign attribute
+    # accessor or property that could replace the primary failure.
+    attributes = cast("dict[str, object]", _EXCEPTION_DICT.__get__(source))
+    notes = dict[str, object].get(attributes, "__notes__")
     if type(notes) is list:
         for note in cast("list[object]", notes):
             if type(note) is str:
                 failure.add_note(note)
+    return failure
+
+
+def _fail_with_source(message: str, source: Exception) -> Never:
+    """Wrap untrusted I/O while retaining its cause and close-failure notes."""
+    failure = _failure_with_source(message, source)
     raise failure from source
 
 
@@ -803,10 +859,11 @@ def _canonical_json_text(document: object) -> str:
         )
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
             f"invalid canonical JSON writer: {_host_error_detail(error)}", error
         )
+        raise failure from error
     if (
         type(source) is not str
         or type(observed) is not str
@@ -830,8 +887,9 @@ def _admit_filesystem_path(text: str, context: str) -> str:
         _ = os.fsencode(text)
     except UnicodeEncodeError as error:
         _fail(
-            f"{context} cannot be encoded for filesystem"
-            f" access: {_host_error_detail(error)}"
+            _host_error_message(
+                f"{context} cannot be encoded for filesystem access", error
+            )
         )
     return text
 
@@ -992,6 +1050,85 @@ def _portable_checkpoint_from_document(
     )
 
 
+def _admit_checkpoint_tree(tree: object) -> PortableCheckpoint:
+    return _portable_checkpoint_from_document(
+        _mapping(tree, "portable checkpoint")
+    )
+
+
+def _decode_json_record[T](
+    operation: Callable[[], object],
+    kind: str,
+    admit: Callable[[object], T],
+) -> T:
+    """Keep parser faults distinct from record validation failures.
+
+    Returns:
+        The independently admitted record.
+
+    Raises:
+        ProgressSidecarError: The provider or record is invalid.
+
+    """
+    try:
+        tree = operation()
+    except ProgressSidecarError:
+        raise
+    except (ValueError, RecursionError) as error:
+        _fail(f"invalid {kind} JSON: {_host_error_detail(error)}")
+    except _CALLBACK_ERRORS as error:
+        message = f"invalid {kind} JSON: {_host_error_detail(error)}"
+        failure = _failure_with_source(message, error)
+        raise failure from error
+    return admit(tree)
+
+
+def _decode_reference_json(
+    text: str, decoder: type[json.JSONDecoder]
+) -> object:
+    return cast(
+        "object",
+        decoder(object_pairs_hook=_reject_duplicate_pairs).decode(text),
+    )
+
+
+def _corroborate_json_record[T](
+    text: str, kind: str, admit: Callable[[object], T]
+) -> T:
+    """Admit equal records from the distinct JSON decoder entrypoints.
+
+    The public reference decoder's identity is bound before invoking it.
+    A changed provider must additionally agree with the import-bound class.
+
+    Returns:
+        The primary admitted record, after all required comparisons.
+
+    """
+    primary = _decode_json_record(
+        lambda: cast(
+            "object",
+            json.loads(text, object_pairs_hook=_reject_duplicate_pairs),
+        ),
+        kind,
+        admit,
+    )
+    reference_decoder = json.JSONDecoder
+    reference = _decode_json_record(
+        lambda: _decode_reference_json(text, reference_decoder), kind, admit
+    )
+    if reference_decoder is not _NATIVE_JSON_DECODER:
+        native_reference = _decode_json_record(
+            lambda: _decode_reference_json(text, _NATIVE_JSON_DECODER),
+            kind,
+            admit,
+        )
+        if reference != native_reference:
+            _fail(f"{kind} JSON decoder providers disagree")
+    if primary != reference:
+        _fail(f"{kind} JSON decoder providers disagree")
+    return primary
+
+
 def _decode_portable_checkpoint_document(
     checkpoint: bytes,
 ) -> PortableCheckpoint:
@@ -1001,71 +1138,7 @@ def _decode_portable_checkpoint_document(
         text = checkpoint.decode("utf-8")
     except UnicodeDecodeError as error:
         _fail(f"invalid checkpoint UTF-8: {_host_error_detail(error)}")
-    try:
-        parsed = cast(
-            "object",
-            json.loads(text, object_pairs_hook=_reject_duplicate_pairs),
-        )
-    except ProgressSidecarError:
-        raise
-    except (ValueError, RecursionError) as error:
-        _fail(f"invalid checkpoint JSON: {_host_error_detail(error)}")
-    except Exception as error:
-        _fail_with_source(
-            f"invalid checkpoint JSON: {_host_error_detail(error)}", error
-        )
-    envelope = _portable_checkpoint_from_document(
-        _mapping(parsed, "portable checkpoint"),
-    )
-    # Keep the direct document parser source-bound too, not just the public
-    # decode path's later canonical-wire check. A substituted convenience
-    # decoder cannot conceal malformed bytes or change native identity fields.
-    # Keep the public provider for explicit dependency-fault diagnostics while
-    # binding its identity before invocation, so mid-call restoration is
-    # visible.
-    reference_decoder = json.JSONDecoder
-    try:
-        independent = cast(
-            "object",
-            reference_decoder(object_pairs_hook=_reject_duplicate_pairs).decode(
-                text
-            ),
-        )
-    except ProgressSidecarError:
-        raise
-    except (ValueError, RecursionError) as error:
-        _fail(f"invalid checkpoint JSON: {_host_error_detail(error)}")
-    except Exception as error:  # ruff: ignore[blind-except] - contain hostile decoder faults
-        _fail_with_source(
-            f"invalid checkpoint JSON: {_host_error_detail(error)}", error
-        )
-    reference = _portable_checkpoint_from_document(
-        _mapping(independent, "portable checkpoint"),
-    )
-    if reference_decoder is not _NATIVE_JSON_DECODER:
-        try:
-            native_tree = cast(
-                "object",
-                _NATIVE_JSON_DECODER(
-                    object_pairs_hook=_reject_duplicate_pairs
-                ).decode(text),
-            )
-        except ProgressSidecarError:
-            raise
-        except (ValueError, RecursionError) as error:
-            _fail(f"invalid checkpoint JSON: {_host_error_detail(error)}")
-        except Exception as error:
-            _fail_with_source(
-                f"invalid checkpoint JSON: {_host_error_detail(error)}", error
-            )
-        native_reference = _portable_checkpoint_from_document(
-            _mapping(native_tree, "portable checkpoint"),
-        )
-        if reference != native_reference:
-            _fail("checkpoint JSON decoder providers disagree")
-    if envelope != reference:
-        _fail("checkpoint JSON decoder providers disagree")
-    return envelope
+    return _corroborate_json_record(text, "checkpoint", _admit_checkpoint_tree)
 
 
 def _validate_checkpoint_identity(
@@ -1274,8 +1347,9 @@ def _timestamp(value: object, context: str) -> datetime:
         parsed = datetime.fromisoformat(text.removesuffix("Z") + "+00:00")
     except ValueError as error:
         _fail(
-            f"{context} is not a valid UTC "
-            f"timestamp: {_host_error_detail(error)}"
+            _host_error_message(
+                f"{context} is not a valid UTC timestamp", error
+            )
         )
     if parsed.tzinfo != UTC:
         _fail(f"{context} must be UTC")
@@ -1878,14 +1952,17 @@ def encode(sidecar: ProgressSidecar) -> bytes:
     return (text + "\n").encode("utf-8")
 
 
+def _admit_sidecar_tree(tree: object) -> ProgressSidecar:
+    return validate(_from_document(_mapping(tree, "progress sidecar")))
+
+
 def loads(text: str) -> ProgressSidecar:
     """Parse one sidecar while rejecting duplicate keys.
 
     Returns:
         Immutable validated progress sidecar.
 
-    Raises:
-        ProgressSidecarError: If JSON or sidecar invariants are invalid.
+    Invalid JSON or sidecar invariants produce a ProgressSidecarError.
 
     """
     if type(text) is not str:
@@ -1898,68 +1975,7 @@ def loads(text: str) -> ProgressSidecar:
         > _MAX_SIDECAR_BYTES
     ):
         _fail("progress sidecar exceeds maximum byte length")
-    try:
-        parsed = cast(
-            "object",
-            json.loads(text, object_pairs_hook=_reject_duplicate_pairs),
-        )
-    except ProgressSidecarError:
-        raise
-    except (ValueError, RecursionError) as error:
-        _fail(f"invalid progress JSON: {_host_error_detail(error)}")
-    except Exception as error:
-        _fail_with_source(
-            f"invalid progress JSON: {_host_error_detail(error)}", error
-        )
-    sidecar = validate(_from_document(_mapping(parsed, "progress sidecar")))
-    # A substituted convenience decoder can return a native-looking record
-    # unrelated to the source. Independently decode the original wire text
-    # through the JSONDecoder object before accepting its identity fields.
-    # Keep the public provider for explicit dependency-fault diagnostics while
-    # binding its identity before invocation, so mid-call restoration is
-    # visible.
-    reference_decoder = json.JSONDecoder
-    try:
-        independent = cast(
-            "object",
-            reference_decoder(object_pairs_hook=_reject_duplicate_pairs).decode(
-                text
-            ),
-        )
-    except ProgressSidecarError:
-        raise
-    except (ValueError, RecursionError) as error:
-        _fail(f"invalid progress JSON: {_host_error_detail(error)}")
-    except Exception as error:
-        _fail_with_source(
-            f"invalid progress JSON: {_host_error_detail(error)}", error
-        )
-    reference = validate(
-        _from_document(_mapping(independent, "progress sidecar"))
-    )
-    if reference_decoder is not _NATIVE_JSON_DECODER:
-        try:
-            native_tree = cast(
-                "object",
-                _NATIVE_JSON_DECODER(
-                    object_pairs_hook=_reject_duplicate_pairs
-                ).decode(text),
-            )
-        except ProgressSidecarError:
-            raise
-        except (ValueError, RecursionError) as error:
-            _fail(f"invalid progress JSON: {_host_error_detail(error)}")
-        except Exception as error:
-            _fail_with_source(
-                f"invalid progress JSON: {_host_error_detail(error)}", error
-            )
-        native_reference = validate(
-            _from_document(_mapping(native_tree, "progress sidecar"))
-        )
-        if reference != native_reference:
-            _fail("progress JSON decoder providers disagree")
-    if sidecar != reference:
-        _fail("progress JSON decoder providers disagree")
+    sidecar = _corroborate_json_record(text, "progress", _admit_sidecar_tree)
     # A short noncanonical UTF-8 spelling may expand beyond the canonical
     # ensure-ASCII pointer budget after decoding (e.g. multibyte text).
     _ = _admit_sidecar_wire_size(sidecar)
@@ -1986,7 +2002,7 @@ def _admit_native_stat(receipt: object, context: str) -> os.stat_result:
         "st_mtime_ns",
         "st_ctime_ns",
     ):
-        if type(getattr(receipt, field)) is not int:
+        if type(cast("object", getattr(receipt, field))) is not int:
             _fail(f"{context} metadata {field} must use a native integer")
     return receipt
 
@@ -2014,11 +2030,35 @@ def _close_raw_descriptor_preserving_primary(
     try:
         if os.close(descriptor) is not None:
             _fail("raw descriptor close receipt must be None")
-    except Exception as close_error:
+    except _CALLBACK_ERRORS as close_error:
         BaseException.add_note(
             original_error,
             f"{context} also failed: {_host_error_detail(close_error)}",
         )
+
+
+def _verify_linux_read_path(path: Path, descriptor: int, context: str) -> None:
+    # Device/inode checks cannot distinguish an open through a transient
+    # redirected ancestor from a hard link to the same regular inode.
+    # Require the raw native string receipt. Path.readlink() would construct
+    # a Path before the exact-type admission check.
+    read_link: Callable[[str], object] = os.readlink
+    try:
+        opened_path = read_link(f"/proc/self/fd/{descriptor}")
+    except OSError as error:
+        _fail_with_source(
+            _host_error_message(
+                f"{context} opened path cannot be verified", error
+            ),
+            error,
+        )
+    # Do not dispatch a foreign string subclass's comparison methods at
+    # the trusted descriptor-path admission boundary.
+    if type(opened_path) is not str:
+        _fail(f"{context} opened path must use an exact native string")
+    expected_path = os.path.abspath(path)  # ruff: ignore[os-path-abspath]
+    if opened_path != expected_path:
+        _fail(f"{context} opened path differs from requested path")
 
 
 def _verify_opened_read_identity(
@@ -2037,8 +2077,9 @@ def _verify_opened_read_identity(
         current = _admit_native_stat(path.stat(follow_symlinks=False), context)
     except OSError as error:
         _fail(
-            f"{context} path identity cannot be "
-            f"verified: {_host_error_detail(error)}"
+            _host_error_message(
+                f"{context} path identity cannot be verified", error
+            )
         )
     if (
         not stat.S_ISREG(current.st_mode)
@@ -2047,23 +2088,7 @@ def _verify_opened_read_identity(
     ):
         _fail(f"{context} path changed during {phase}")
     if sys.platform.startswith("linux"):
-        # Device/inode checks cannot distinguish an open through a transient
-        # redirected ancestor from a hard link to the same regular inode.
-        try:
-            opened_path = os.readlink(f"/proc/self/fd/{descriptor}")
-        except OSError as error:
-            _fail_with_source(
-                f"{context} opened path cannot be "
-                f"verified: {_host_error_detail(error)}",
-                error,
-            )
-        # Do not dispatch a foreign string subclass's comparison methods at
-        # the trusted descriptor-path admission boundary.
-        if type(opened_path) is not str:
-            _fail(f"{context} opened path must use an exact native string")
-        expected_path = os.path.abspath(path)  # ruff: ignore[os-path-abspath]
-        if opened_path != expected_path:
-            _fail(f"{context} opened path differs from requested path")
+        _verify_linux_read_path(path, descriptor, context)
 
 
 def _read_regular_bytes(
@@ -2174,6 +2199,29 @@ def _verify_closed_read_path(
         _fail(f"{context} contents changed after stream close")
 
 
+def _collect_verified_read(
+    stream: FileIO,
+    *,
+    descriptor: int,
+    admission: tuple[Path, str, os.stat_result],
+    max_bytes: int | None,
+) -> bytes:
+    path, context, initial = admission
+    payload = _read_with_budget(stream, max_bytes, initial.st_size)
+    if max_bytes is not None and len(payload) > max_bytes:
+        _fail(f"{context} exceeds maximum byte length")
+    _require_complete_read(payload, initial.st_size, context)
+    _verify_opened_read_identity(path, descriptor, context, phase="file read")
+    final = _admit_native_stat(os.fstat(descriptor), context)
+    if (
+        initial.st_size != final.st_size
+        or initial.st_mtime_ns != final.st_mtime_ns
+        or initial.st_ctime_ns != final.st_ctime_ns
+    ):
+        _fail(f"{context} contents changed during file read")
+    return payload
+
+
 def _read_stream_preserving_primary(
     stream: FileIO,
     *,
@@ -2191,20 +2239,12 @@ def _read_stream_preserving_primary(
     """
     path, context, initial = admission
     try:
-        payload = _read_with_budget(stream, max_bytes, initial.st_size)
-        if max_bytes is not None and len(payload) > max_bytes:
-            _fail(f"{context} exceeds maximum byte length")
-        _require_complete_read(payload, initial.st_size, context)
-        _verify_opened_read_identity(
-            path, descriptor, context, phase="file read"
+        payload = _collect_verified_read(
+            stream,
+            descriptor=descriptor,
+            admission=admission,
+            max_bytes=max_bytes,
         )
-        final = _admit_native_stat(os.fstat(descriptor), context)
-        if (
-            initial.st_size != final.st_size
-            or initial.st_mtime_ns != final.st_mtime_ns
-            or initial.st_ctime_ns != final.st_ctime_ns
-        ):
-            _fail(f"{context} contents changed during file read")
     finally:
         primary_error = sys.exception()
         try:
@@ -2214,8 +2254,7 @@ def _read_stream_preserving_primary(
             if primary_error is not None:
                 BaseException.add_note(
                     primary_error,
-                    "read stream close also failed:"
-                    f" {_host_error_detail(error)}",
+                    _host_error_message("read stream close also failed", error),
                 )
             else:
                 raise
@@ -2244,11 +2283,12 @@ def read(path: Path) -> ProgressSidecar:
         _fail(f"invalid progress UTF-8: {_host_error_detail(error)}")
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
             f"progress sidecar is unavailable: {_host_error_detail(error)}",
             error,
         )
+        raise failure from error
     return loads(text)
 
 
@@ -2285,6 +2325,28 @@ def _require_native_sync_receipt(receipt: object, context: str) -> None:
         _fail(f"{context} sync returned noncanonical completion receipt")
 
 
+def _close_durability_directory(
+    descriptor: int, sync_error: Exception | None
+) -> None:
+    try:
+        if os.close(descriptor) is not None:
+            _fail("progress directory close receipt must be None")
+    except _CALLBACK_ERRORS as error:
+        if sync_error is not None:
+            BaseException.add_note(
+                sync_error,
+                _host_error_message(
+                    "directory descriptor close also failed", error
+                ),
+            )
+        else:
+            message = (
+                "directory descriptor close failed:"
+                f" {_host_error_detail(error)}"
+            )
+            raise _DirectoryCloseAfterSyncError(message) from error
+
+
 def _flush_parent(path: Path, *, platform: str = os.name) -> None:
     if platform == WINDOWS_PLATFORM:
         return
@@ -2297,26 +2359,11 @@ def _flush_parent(path: Path, *, platform: str = os.name) -> None:
                 os.fsync(descriptor), "progress directory"
             )
             _verify_durability_directory(path, descriptor)
-        except Exception as error:
+        except _CALLBACK_ERRORS as error:
             sync_error = error
             raise
     finally:
-        try:
-            if os.close(descriptor) is not None:
-                _fail("progress directory close receipt must be None")
-        except Exception as error:
-            if sync_error is not None:
-                BaseException.add_note(
-                    sync_error,
-                    "directory descriptor close also "
-                    f"failed: {_host_error_detail(error)}",
-                )
-            else:
-                message = (
-                    "directory descriptor close failed:"
-                    f" {_host_error_detail(error)}"
-                )
-                raise _DirectoryCloseAfterSyncError(message) from error
+        _close_durability_directory(descriptor, sync_error)
 
 
 def _confirm_directory_durability(
@@ -2333,7 +2380,7 @@ def _confirm_directory_durability(
             f"{_host_error_detail(error)}"
         )
         raise ProgressSidecarCommittedError(message, published_path) from error
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         message = (
             f"{context} committed but durability confirmation failed: "
             f"{_host_error_detail(error)}"
@@ -2469,12 +2516,12 @@ def _open_writer_lock_stream(lock_path: Path) -> _LockStream:
         return _open_regular_writer_lock(lock_path)
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
-            "progress writer lock cannot be "
-            f"opened: {_host_error_detail(error)}",
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
+            _host_error_message("progress writer lock cannot be opened", error),
             error,
         )
+        raise failure from error
 
 
 def _release_writer_lock(release: Callable[[], None]) -> None:
@@ -2482,12 +2529,14 @@ def _release_writer_lock(release: Callable[[], None]) -> None:
         _require_native_lock_receipt(release(), "release callback")
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
-            "progress writer lock cannot be "
-            f"released: {_host_error_detail(error)}",
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
+            _host_error_message(
+                "progress writer lock cannot be released", error
+            ),
             error,
         )
+        raise failure from error
 
 
 def _close_writer_lock_stream(stream: _LockStream) -> None:
@@ -2495,12 +2544,12 @@ def _close_writer_lock_stream(stream: _LockStream) -> None:
         _require_native_lock_receipt(stream.close(), "close")
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
-            "progress writer lock cannot be "
-            f"closed: {_host_error_detail(error)}",
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
+            _host_error_message("progress writer lock cannot be closed", error),
             error,
         )
+        raise failure from error
 
 
 def _release_writer_lock_preserving_primary(
@@ -2509,7 +2558,7 @@ def _release_writer_lock_preserving_primary(
     primary_error = sys.exception()
     try:
         _release_writer_lock(release)
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         if primary_error is not None:
             BaseException.add_note(
                 primary_error,
@@ -2523,7 +2572,7 @@ def _close_writer_lock_preserving_primary(stream: _LockStream) -> None:
     primary_error = sys.exception()
     try:
         _close_writer_lock_stream(stream)
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         if primary_error is not None:
             BaseException.add_note(
                 primary_error,
@@ -2533,13 +2582,9 @@ def _close_writer_lock_preserving_primary(stream: _LockStream) -> None:
         raise
 
 
-def _verify_acquired_writer_lock(lock_path: Path, stream: _LockStream) -> None:
-    """Reject a linked or replaced lock after acquiring serialization.
-
-    Raises:
-        ProgressSidecarError: The acquired writer lock cannot be attested.
-
-    """
+def _admit_acquired_lock_inodes(
+    lock_path: Path, stream: _LockStream
+) -> tuple[os.stat_result, os.stat_result]:
     _reject_path_redirect(lock_path, "progress writer lock")
     try:
         descriptor = _native_writer_lock_descriptor(stream.fileno())
@@ -2551,12 +2596,20 @@ def _verify_acquired_writer_lock(lock_path: Path, stream: _LockStream) -> None:
         )
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
-            "progress writer lock identity cannot be"
-            f" verified: {_host_error_detail(error)}",
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
+            _host_error_message(
+                "progress writer lock identity cannot be verified", error
+            ),
             error,
         )
+        raise failure from error
+    return opened, current
+
+
+def _verify_acquired_writer_lock(lock_path: Path, stream: _LockStream) -> None:
+    """Reject a linked or replaced lock with a ProgressSidecarError."""
+    opened, current = _admit_acquired_lock_inodes(lock_path, stream)
     if not stat.S_ISREG(opened.st_mode):
         _fail("progress writer lock opened descriptor must be a regular file")
     if (
@@ -2577,12 +2630,14 @@ def _writer_lock(destination: Path) -> Generator[_LockStream]:
             release = _acquire_writer_lock(stream)
         except ProgressSidecarError:
             raise
-        except Exception as error:
-            _fail_with_source(
-                "progress writer lock cannot be "
-                f"acquired: {_host_error_detail(error)}",
+        except _CALLBACK_ERRORS as error:
+            failure = _failure_with_source(
+                _host_error_message(
+                    "progress writer lock cannot be acquired", error
+                ),
                 error,
             )
+            raise failure from error
         try:
             _verify_acquired_writer_lock(_writer_lock_path(destination), stream)
             yield stream
@@ -2592,37 +2647,53 @@ def _writer_lock(destination: Path) -> Generator[_LockStream]:
         _close_writer_lock_preserving_primary(stream)
 
 
+@dataclass(slots=True)
+class _WriterPublicationReceipt:
+    completed: bool = False
+    body_error: BaseException | None = None
+
+
+@contextmanager
+def _writer_publication_body(
+    destination: Path, receipt: _WriterPublicationReceipt
+) -> Generator[_LockStream]:
+    with _writer_lock(destination) as stream:
+        try:
+            yield stream
+        except BaseException as error:
+            # A substituted writer context cannot swallow a rejected body.
+            receipt.body_error = error
+            raise
+        receipt.completed = True
+
+
+def _preserve_publication_body_failure(
+    receipt: _WriterPublicationReceipt, secondary: Exception
+) -> None:
+    primary = receipt.body_error
+    if primary is not None and primary is not secondary:
+        BaseException.add_note(
+            primary, "writer lock context cleanup also failed"
+        )
+        raise primary
+
+
 @contextmanager
 def _writer_publication_lock(destination: Path) -> Generator[_LockStream]:
-    publication_completed = False
-    body_error: BaseException | None = None
+    receipt = _WriterPublicationReceipt()
     try:
-        with _writer_lock(destination) as stream:
-            try:
-                yield stream
-            except BaseException as error:
-                # A substituted writer context cannot swallow a rejected body.
-                body_error = error
-                raise
-            publication_completed = True
+        with _writer_publication_body(destination, receipt) as stream:
+            yield stream
     except ProgressSidecarCommittedError as error:
-        if body_error is not None and error is not body_error:
-            BaseException.add_note(
-                body_error, "writer lock context cleanup also failed"
-            )
-            raise body_error
+        _preserve_publication_body_failure(receipt, error)
         raise
-    except Exception as error:
-        if body_error is not None and error is not body_error:
-            BaseException.add_note(
-                body_error, "writer lock context cleanup also failed"
-            )
-            raise body_error
-        if not publication_completed:
+    except _OPERATOR_ERRORS as error:
+        _preserve_publication_body_failure(receipt, error)
+        if not receipt.completed:
             raise
-        message = (
-            "progress sidecar committed durably but writer lock cleanup "
-            f"failed: {_host_error_detail(error)}"
+        message = _host_error_message(
+            "progress sidecar committed durably but writer lock cleanup failed",
+            error,
         )
         source = (
             error.__cause__
@@ -2631,8 +2702,8 @@ def _writer_publication_lock(destination: Path) -> Generator[_LockStream]:
             else error
         )
         raise ProgressSidecarCommittedError(message, destination) from source
-    if body_error is not None:
-        raise body_error
+    if receipt.body_error is not None:
+        raise receipt.body_error
 
 
 def _owned_temporary_still_named(
@@ -2678,12 +2749,13 @@ def _cleanup_mutable_temporary(
         if not _owned_temporary_still_named(temporary, identity):
             return
         temporary.unlink(missing_ok=True)
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         if primary_error is not None:
             BaseException.add_note(
                 primary_error,
-                "mutable temporary cleanup also "
-                f"failed: {_host_error_detail(error)}",
+                _host_error_message(
+                    "mutable temporary cleanup also failed", error
+                ),
             )
             return
         raise
@@ -2706,13 +2778,15 @@ def _temporary_descriptor_identity(descriptor: int) -> tuple[int, int]:
     _ = _admit_native_descriptor(descriptor, "progress temporary")
     try:
         opened = _admit_native_stat(os.fstat(descriptor), "progress temporary")
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         _close_unadmitted_temporary(descriptor, error)
-        _fail_with_source(
-            "progress temporary descriptor cannot be"
-            f" inspected: {_host_error_detail(error)}",
+        failure = _failure_with_source(
+            _host_error_message(
+                "progress temporary descriptor cannot be inspected", error
+            ),
             error,
         )
+        raise failure from error
     if not stat.S_ISREG(opened.st_mode):
         error = ProgressSidecarError(
             "progress temporary descriptor must be a regular file"
@@ -2764,16 +2838,17 @@ def _admit_created_temporary(
     identity = _temporary_descriptor_identity(descriptor)
     try:
         temporary = _admit_staging_path(destination, pathname)
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         # The returned name may belong to a foreign directory or inode.
         # Close the owned descriptor without following or unlinking the name.
         _close_unadmitted_temporary(descriptor, error)
         if isinstance(error, ProgressSidecarError):
             raise
         detail = _host_error_detail(error)
-        _fail_with_source(
+        failure = _failure_with_source(
             f"progress temporary path receipt failed: {detail}", error
         )
+        raise failure from error
     return temporary, identity
 
 
@@ -2871,17 +2946,19 @@ def _close_staged_reader(descriptor: int) -> None:
     try:
         if os.close(descriptor) is not None:
             _fail("progress temporary descriptor close receipt must be None")
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         if primary_error is not None:
             BaseException.add_note(
                 primary_error,
-                "progress temporary descriptor close "
-                f"also failed: {_host_error_detail(error)}",
+                _host_error_message(
+                    "progress temporary descriptor close also failed", error
+                ),
             )
         else:
             _fail_with_source(
-                "progress temporary descriptor close"
-                f" failed: {_host_error_detail(error)}",
+                _host_error_message(
+                    "progress temporary descriptor close failed", error
+                ),
                 error,
             )
 
@@ -2906,12 +2983,12 @@ def _open_staged_reader(temporary: Path) -> int:
         )
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
-            "progress temporary cannot be "
-            f"verified: {_host_error_detail(error)}",
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
+            _host_error_message("progress temporary cannot be verified", error),
             error,
         )
+        raise failure from error
 
 
 def _admit_temporary_path(
@@ -2921,12 +2998,14 @@ def _admit_temporary_path(
     _reject_path_redirect(temporary, "progress temporary")
     try:
         current = temporary.stat(follow_symlinks=False)
-    except Exception as error:
-        _fail_with_source(
-            "progress temporary identity cannot be"
-            f" verified: {_host_error_detail(error)}",
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
+            _host_error_message(
+                "progress temporary identity cannot be verified", error
+            ),
             error,
         )
+        raise failure from error
     _admit_temporary_inode(current, identity, expected_size)
 
 
@@ -2951,12 +3030,14 @@ def _verify_written_temporary(
             )
         except ProgressSidecarError:
             raise
-        except Exception as error:
-            _fail_with_source(
-                "progress temporary verification "
-                f"failed: {_host_error_detail(error)}",
+        except _CALLBACK_ERRORS as error:
+            failure = _failure_with_source(
+                _host_error_message(
+                    "progress temporary verification failed", error
+                ),
                 error,
             )
+            raise failure from error
     finally:
         _close_staged_reader(descriptor)
     # A close callback can rewrite a verified same-inode stage without
@@ -2983,7 +3064,7 @@ def _confirm_mutable_postpublication_identity(
         _admit_temporary_path(destination, identity, len(payload))
         if committed != payload:
             _fail("progress sidecar content changed after durable publication")
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         message = (
             "progress sidecar committed durably but final identity "
             f"admission failed: {_host_error_detail(error)}"
@@ -3025,13 +3106,14 @@ def _close_mutable_parent(
     try:
         if os.close(descriptor) is not None:
             _fail("progress mutable parent close receipt must be None")
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         message = (
             f"progress mutable parent close failed: {_host_error_detail(error)}"
         )
         if replaced:
             raise ProgressSidecarCommittedError(message, destination) from error
-        _fail_with_source(message, error)
+        failure = _failure_with_source(message, error)
+        raise failure from error
 
 
 def _replace_pinned_mutable_stage(
@@ -3084,11 +3166,12 @@ def _open_mutable_parent(destination: Path) -> int:
         return _open_durability_directory(destination.parent)
     except ProgressSidecarError:
         raise
-    except Exception as error:  # ruff: ignore[blind-except]
-        _fail_with_source(
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
             f"progress mutable parent open failed: {_host_error_detail(error)}",
             error,
         )
+        raise failure from error
 
 
 def _replace_mutable_pointer(
@@ -3122,11 +3205,12 @@ def _replace_mutable_pointer(
         replaced = True
     except ProgressSidecarError:
         raise
-    except Exception as error:  # ruff: ignore[blind-except]
-        _fail_with_source(
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
             f"progress mutable replacement failed: {_host_error_detail(error)}",
             error,
         )
+        raise failure from error
     finally:
         _close_mutable_parent(parent_descriptor, destination, replaced=replaced)
 
@@ -3188,9 +3272,12 @@ def _native_link_status(probe: Callable[[], bool], kind: str) -> bool:
     """
     try:
         verdict = probe()
-    except Exception as error:  # ruff: ignore[blind-except]
+    except _CALLBACK_ERRORS as error:
         detail = _host_error_detail(error)
-        _fail_with_source(f"progress path {kind} probe failed: {detail}", error)
+        failure = _failure_with_source(
+            f"progress path {kind} probe failed: {detail}", error
+        )
+        raise failure from error
     if type(verdict) is not bool:
         _fail(f"progress path {kind} probe must return a native boolean")
     return verdict
@@ -3252,12 +3339,13 @@ def _admit_immutable_link_receipt(
         )
     except FileNotFoundError:
         _fail("immutable progress link receipt lacks a published inode")
-    except Exception as error:  # ruff: ignore[blind-except]
+    except _CALLBACK_ERRORS as error:
         detail = _host_error_detail(error)
-        _fail_with_source(
+        failure = _failure_with_source(
             f"immutable progress link receipt cannot be verified: {detail}",
             error,
         )
+        raise failure from error
     if not stat.S_ISREG(linked.st_mode) or (
         linked.st_dev,
         linked.st_ino,
@@ -3287,6 +3375,19 @@ def _require_complete_payload_write(written: int, expected: int) -> None:
         _fail(f"short payload write: wrote {written} of {expected} bytes")
 
 
+def _write_and_sync_payload(
+    stream: BinaryIO, descriptor: int, payload: bytes
+) -> None:
+    written = stream.write(payload)
+    _require_complete_payload_write(written, len(payload))
+    if stream.flush() is not None:
+        _fail("progress file flush returned noncanonical completion receipt")
+    sync_descriptor = stream.fileno()
+    if type(sync_descriptor) is not int or sync_descriptor != descriptor:
+        _fail("progress payload stream descriptor changed before file sync")
+    _require_native_sync_receipt(os.fsync(sync_descriptor), "progress file")
+
+
 def _write_payload_descriptor(descriptor: int, payload: bytes) -> None:
     try:
         stream = os.fdopen(descriptor, "wb")
@@ -3296,16 +3397,7 @@ def _write_payload_descriptor(descriptor: int, payload: bytes) -> None:
         )
         raise
     try:
-        written = stream.write(payload)
-        _require_complete_payload_write(written, len(payload))
-        if stream.flush() is not None:
-            _fail(
-                "progress file flush returned noncanonical completion receipt"
-            )
-        sync_descriptor = stream.fileno()
-        if type(sync_descriptor) is not int or sync_descriptor != descriptor:
-            _fail("progress payload stream descriptor changed before file sync")
-        _require_native_sync_receipt(os.fsync(sync_descriptor), "progress file")
+        _write_and_sync_payload(stream, descriptor, payload)
     finally:
         primary_error = sys.exception()
         try:
@@ -3315,8 +3407,9 @@ def _write_payload_descriptor(descriptor: int, payload: bytes) -> None:
             if primary_error is not None:
                 BaseException.add_note(
                     primary_error,
-                    "payload descriptor close also "
-                    f"failed: {_host_error_detail(error)}",
+                    _host_error_message(
+                        "payload descriptor close also failed", error
+                    ),
                 )
             else:
                 raise
@@ -3348,6 +3441,17 @@ _MAX_RETAINED_STAGING_DIRECTORY_ENTRIES = 4_096
 _RETAINED_STAGING_TOKEN = re.compile(r"[a-z0-9_]{8}")
 
 
+def _has_retained_stage_name(name: object, prefix: str) -> bool:
+    if type(name) is not str:
+        return False
+    return (
+        name.startswith(prefix)
+        and name.endswith(".tmp")
+        and _RETAINED_STAGING_TOKEN.fullmatch(name[len(prefix) : -len(".tmp")])
+        is not None
+    )
+
+
 def _matches_retained_immutable_stage(
     entry: os.DirEntry[str],
     prefix: str,
@@ -3363,14 +3467,7 @@ def _matches_retained_immutable_stage(
     """
     if name is None:
         name = entry.name
-    if type(name) is not str:
-        return False
-    if not (
-        name.startswith(prefix)
-        and name.endswith(".tmp")
-        and _RETAINED_STAGING_TOKEN.fullmatch(name[len(prefix) : -len(".tmp")])
-        is not None
-    ):
+    if not _has_retained_stage_name(name, prefix):
         return False
     try:
         observed = _admit_native_stat(
@@ -3388,6 +3485,27 @@ def _matches_retained_immutable_stage(
     )
 
 
+def _collect_retained_stage_matches(
+    entries: Iterable[os.DirEntry[str]],
+    destination: Path,
+    *,
+    prefix: str,
+    identity: tuple[int, int],
+) -> list[Path]:
+    matches: list[Path] = []
+    for count, entry in enumerate(entries, start=1):
+        if count > _MAX_RETAINED_STAGING_DIRECTORY_ENTRIES:
+            _fail("immutable staging alias directory scan exceeds budget")
+        name = entry.name
+        if type(name) is not str:
+            continue
+        if _matches_retained_immutable_stage(
+            entry, prefix, identity, name=name
+        ):
+            matches.append(destination.parent / name)
+    return matches
+
+
 def _find_retained_immutable_stage(
     destination: Path, identity: tuple[int, int]
 ) -> Path | None:
@@ -3400,33 +3518,24 @@ def _find_retained_immutable_stage(
         ProgressSidecarError: The retained stage cannot be identified.
 
     """
-    matches: list[Path] = []
     raw_prefix = _temporary_stage_prefix(destination)
-    complete = False
+    receipt: list[list[Path]] = []
     try:
         with os.scandir(destination.parent) as entries:
-            for count, entry in enumerate(entries, start=1):
-                if count > _MAX_RETAINED_STAGING_DIRECTORY_ENTRIES:
-                    _fail(
-                        "immutable staging alias directory scan exceeds budget"
-                    )
-                name = entry.name
-                if type(name) is not str:
-                    continue
-                if _matches_retained_immutable_stage(
-                    entry, raw_prefix, identity, name=name
-                ):
-                    matches.append(destination.parent / name)
-            # A substituted scan context may swallow an iterator or bound
-            # failure. A partial inventory can never certify the sole alias.
-            complete = True
+            receipt.append(
+                _collect_retained_stage_matches(
+                    entries, destination, prefix=raw_prefix, identity=identity
+                )
+            )
     except ProgressSidecarError:
         raise
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         message = "immutable staging alias directory scan failed"
         raise ProgressSidecarError(message) from error
-    if not complete:
+    if not receipt:
+        # A substituted scan context may swallow an iterator or bound failure.
         _fail("immutable staging alias directory scan was suppressed")
+    matches = receipt[0]
     return matches[0] if len(matches) == 1 else None
 
 
@@ -3502,8 +3611,9 @@ def _admit_existing_immutable(
         final = _admit_collided_immutable_inode(destination)
     except OSError as error:
         _fail(
-            "immutable progress payload publication"
-            f" failed: {_host_error_detail(error)}"
+            _host_error_message(
+                "immutable progress payload publication failed", error
+            )
         )
     if (initial.st_dev, initial.st_ino) != (final.st_dev, final.st_ino):
         _fail("immutable progress payload collision inode changed")
@@ -3531,8 +3641,9 @@ def _publish_immutable_payload(
         if type(error) is FileExistsError:
             return _admit_existing_immutable(destination, payload)
         _fail(
-            "immutable progress payload publication"
-            f" failed: {_host_error_detail(error)}"
+            _host_error_message(
+                "immutable progress payload publication failed", error
+            )
         )
     return None
 
@@ -3549,12 +3660,13 @@ def _cleanup_immutable_temporary(
         if not _owned_temporary_still_named(temporary, identity):
             return
         temporary.unlink(missing_ok=True)
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         if primary_error is not None:
             BaseException.add_note(
                 primary_error,
-                "immutable temporary cleanup also "
-                f"failed: {_host_error_detail(error)}",
+                _host_error_message(
+                    "immutable temporary cleanup also failed", error
+                ),
             )
             return
         if durable:
@@ -3581,10 +3693,28 @@ def _confirm_immutable_postcleanup_identity(
         if (observed.st_dev, observed.st_ino) != expected_identity:
             _fail("immutable progress payload inode changed after publication")
         _verify_written_temporary(destination, expected_identity, payload)
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         message = (
             "immutable progress payload committed durably but final "
             f"identity admission failed: {_host_error_detail(error)}"
+        )
+        raise ProgressSidecarCommittedError(message, destination) from error
+
+
+def _admit_published_immutable_inode(
+    destination: Path, expected_identity: tuple[int, int]
+) -> None:
+    try:
+        published = _admit_native_stat(
+            destination.stat(follow_symlinks=False),
+            "immutable progress payload",
+        )
+        if (published.st_dev, published.st_ino) != expected_identity:
+            _fail("immutable progress payload published inode changed")
+    except _CALLBACK_ERRORS as error:
+        message = (
+            "immutable progress payload committed but published inode "
+            f"cannot be identified: {_host_error_detail(error)}"
         )
         raise ProgressSidecarCommittedError(message, destination) from error
 
@@ -3621,19 +3751,7 @@ def _write_immutable(
         # admitted. Bind it to either the fsynced staging inode or the
         # byte-checked collision inode, before permitting durability success.
         expected_identity = collision_identity or temporary_identity
-        try:
-            published = _admit_native_stat(
-                destination.stat(follow_symlinks=False),
-                "immutable progress payload",
-            )
-            if (published.st_dev, published.st_ino) != expected_identity:
-                _fail("immutable progress payload published inode changed")
-        except Exception as error:
-            message = (
-                "immutable progress payload committed but published inode "
-                f"cannot be identified: {_host_error_detail(error)}"
-            )
-            raise ProgressSidecarCommittedError(message, destination) from error
+        _admit_published_immutable_inode(destination, expected_identity)
         _confirm_publication_durability(
             destination,
             context="immutable progress payload",
@@ -3752,11 +3870,12 @@ def _read_payload(
             _fail(f"{context} payload inode changed during file read")
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
             f"{context} payload is unavailable: {_host_error_detail(error)}",
             error,
         )
+        raise failure from error
     return payload
 
 
@@ -3839,10 +3958,11 @@ def write_atomic(sidecar: ProgressSidecar) -> Path:
             # The staged verifier already attached the original I/O cause and
             # any secondary reader-close notes. Do not rewrap this typed error.
             raise
-        except Exception as error:
+        except _CALLBACK_ERRORS as error:
             _fail(
-                "progress sidecar publication "
-                f"failed: {_host_error_detail(error)}"
+                _host_error_message(
+                    "progress sidecar publication failed", error
+                )
             )
 
 
@@ -3853,13 +3973,14 @@ def _validate_existing_pointer(
         _ = destination.stat(follow_symlinks=False)
     except ProgressSidecarError:
         raise
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         if type(error) is FileNotFoundError:
             return
-        _fail_with_source(
+        failure = _failure_with_source(
             f"progress pointer preflight failed: {_host_error_detail(error)}",
             error,
         )
+        raise failure from error
     _ = validate_transition(read(destination), sidecar)
 
 
@@ -3914,8 +4035,9 @@ def _raise_generation_publication_failure(
     if isinstance(error, ProgressSidecarError):
         raise error
     _fail(
-        "immutable progress payload publication"
-        f" failed: {_host_error_detail(error)}"
+        _host_error_message(
+            "immutable progress payload publication failed", error
+        )
     )
 
 
@@ -3934,7 +4056,7 @@ def _publish_generation_payloads(
         checkpoint_committed = True
         if partial is not None and sidecar.partial_path is not None:
             _ = _write_immutable(Path(sidecar.partial_path), partial)
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         _raise_generation_publication_failure(
             error,
             checkpoint_path=checkpoint_path,
@@ -3978,7 +4100,7 @@ def write_checkpoint_generation(
         return write_atomic(validated)
     except ProgressSidecarCommittedError:
         raise
-    except Exception as error:
+    except _CALLBACK_ERRORS as error:
         message = (
             "generation payload committed durably but progress sidecar "
             f"publication failed: {_host_error_detail(error)}"
@@ -4139,11 +4261,12 @@ def _summary_path(path: str | None) -> str:
         observed = quote_from_bytes(original, safe="/")
     except ProgressSidecarError:
         raise
-    except Exception as error:  # ruff: ignore[blind-except]
+    except _CALLBACK_ERRORS as error:
         detail = _host_error_detail(error)
-        _fail_with_source(
+        failure = _failure_with_source(
             f"progress summary path encoder failed: {detail}", error
         )
+        raise failure from error
     if (
         type(source) is not str
         or type(observed) is not str
@@ -4187,25 +4310,29 @@ def _binary_stdout() -> _BinaryOutput:
     return cast("_BinaryOutput", cast("object", sys.stdout.buffer))
 
 
+def _emit_binary_stdout(payload: bytes) -> None:
+    stream = _binary_stdout()
+    written = stream.write(payload)
+    if type(written) is not int or written != len(payload):
+        _fail("portable checkpoint extraction wrote incomplete stdout")
+    if stream.flush() is not None:
+        prefix = "portable checkpoint extraction stdout"
+        _fail(f"{prefix} noncanonical flush completion")
+
+
 def _write_binary_stdout(payload: bytes) -> None:
     try:
-        stream = _binary_stdout()
-        written = stream.write(payload)
-        if type(written) is not int or written != len(payload):
-            _fail("portable checkpoint extraction wrote incomplete stdout")
-        if stream.flush() is not None:
-            _fail(
-                "portable checkpoint extraction "
-                "stdout noncanonical flush completion"
-            )
+        _emit_binary_stdout(payload)
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
-            "portable checkpoint extraction stdout"
-            f" failed: {_host_error_detail(error)}",
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
+            _host_error_message(
+                "portable checkpoint extraction stdout failed", error
+            ),
             error,
         )
+        raise failure from error
 
 
 def _write_operator_text(text: str) -> None:
@@ -4223,11 +4350,12 @@ def _write_operator_text(text: str) -> None:
             _fail("progress operator stdout noncanonical flush completion")
     except ProgressSidecarError:
         raise
-    except Exception as error:
-        _fail_with_source(
+    except _CALLBACK_ERRORS as error:
+        failure = _failure_with_source(
             f"progress operator stdout failed: {_host_error_detail(error)}",
             error,
         )
+        raise failure from error
 
 
 def _write_error_diagnostic(message: str) -> None:
@@ -4387,6 +4515,17 @@ def _dispatch_inspection(arguments: list[str], usage: str) -> int:
     return status
 
 
+def _print_operator_help(usage: str) -> int:
+    try:
+        _write_operator_text(usage)
+    except _OPERATOR_ERRORS as error:
+        _write_error_diagnostic(
+            f"progress sidecar help failed: {_host_error_detail(error)}\n"
+        )
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Inspect a sidecar, checkpoint metadata, or verified state payload.
 
@@ -4410,14 +4549,7 @@ def main(argv: list[str] | None = None) -> int:
         _write_error_diagnostic(usage)
         return 2
     if arguments in (["-h"], ["--help"]):
-        try:
-            _write_operator_text(usage)
-        except _OPERATOR_ERRORS as error:
-            _write_error_diagnostic(
-                f"progress sidecar help failed: {_host_error_detail(error)}\n"
-            )
-            return 1
-        return 0
+        return _print_operator_help(usage)
     return _dispatch_inspection(arguments, usage)
 
 
