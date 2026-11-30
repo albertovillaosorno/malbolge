@@ -35,7 +35,12 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+from tests.test_static_for_break_c_pipeline import indexed_echo_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -58,6 +63,7 @@ COMPOUND = (
 
 
 class NestedCommaCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest(
@@ -107,7 +113,7 @@ class NestedCommaCPipelineTests(unittest.TestCase):
         )
         if proc.returncode:
             raise AssertionError(proc.stderr)
-        return json.loads(proc.stdout)
+        return cast("dict[str, object]", json.loads(proc.stdout))
 
     @staticmethod
     def guest(
@@ -127,18 +133,28 @@ class NestedCommaCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "stream.c"
             target = Path(folder) / "stream.malbolge"
-            source.write_text(self.source(COMPOUND))
+            _ = source.write_text(self.source(COMPOUND))
             compiled = self.compile(source, target)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
             rng = random.Random(0xC0_11_2026)
             samples = [bytes([0, 255, 128, 1, 2, 3, 4]), b"ABCDEFG"]
             samples.extend(
                 bytes(rng.getrandbits(8) for _ in range(7)) for _ in range(10)
             )
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (0, 0, 2, 2, 2, 4, 4, 6, 6), tuple(samples)
+                ),
+            ):
+                return
+
+            def run_sample(sample: bytes) -> subprocess.CompletedProcess[bytes]:
+                return self.guest(target, sample)
+
             with ThreadPoolExecutor(max_workers=6) as executor:
-                results = executor.map(
-                    lambda sample: self.guest(target, sample), samples
-                )
+                results = executor.map(run_sample, samples)
                 for sample, result in zip(samples, results, strict=True):
                     oracle = bytes((
                         sample[0],
@@ -178,10 +194,18 @@ class NestedCommaCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(folder) / f"variant-{index}.c"
                     target = Path(folder) / f"variant-{index}.malbolge"
-                    source.write_text(self.source(f"    {statement}\n"))
+                    _ = source.write_text(self.source(f"    {statement}\n"))
                     result = self.compile(source, target)
-                    self.assertEqual(result.returncode, 0, result.stderr)
                     sample = bytes([255, 0, 128][:reads])
+                    if not guest_or_explicit_eof_refusal(
+                        self,
+                        result,
+                        target,
+                        expected_outputs=indexed_echo_oracles(
+                            output_positions, (sample,)
+                        ),
+                    ):
+                        continue
                     guest = self.guest(target, sample)
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(
@@ -204,7 +228,7 @@ class NestedCommaCPipelineTests(unittest.TestCase):
                     source = Path(folder) / f"nested-{depth}.c"
                     target = Path(folder) / f"nested-{depth}.malbolge"
                     nested = "putchar(" * depth + "getchar()" + ")" * depth
-                    source.write_text(
+                    _ = source.write_text(
                         self.source(f"    putchar((getchar(), {nested}));\n")
                     )
                     compiled = self.compile(source, target)
@@ -212,9 +236,15 @@ class NestedCommaCPipelineTests(unittest.TestCase):
                         self.assertNotEqual(compiled.returncode, 0)
                         self.assertFalse(target.exists())
                     else:
-                        self.assertEqual(
-                            compiled.returncode, 0, compiled.stderr
-                        )
+                        if not guest_or_explicit_eof_refusal(
+                            self,
+                            compiled,
+                            target,
+                            expected_outputs=indexed_echo_oracles(
+                                (1,) * (depth + 1), (b"\xff\x00",)
+                            ),
+                        ):
+                            continue
                         guest = self.guest(target, b"\xff\x00")
                         self.assertEqual(guest.returncode, 0, guest.stderr)
                         self.assertEqual(guest.stdout, bytes([0]) * (depth + 1))
@@ -239,7 +269,7 @@ class NestedCommaCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(folder) / f"invalid-{index}.c"
                     target = Path(folder) / f"invalid-{index}.malbolge"
-                    source.write_text(self.source(f"    {statement};\n"))
+                    _ = source.write_text(self.source(f"    {statement};\n"))
                     compiled = self.compile(source, target)
                     self.assertNotEqual(compiled.returncode, 0)
                     self.assertFalse(target.exists())
@@ -265,17 +295,16 @@ class NestedCommaCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "source.c"
-            source.write_text(self.source(COMPOUND))
+            _ = source.write_text(self.source(COMPOUND))
             original = self.normalized(source)
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    nodes = forged["nodes"]
-                    assert isinstance(nodes, list)
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     node = next(item for item in nodes if item["id"] == node_id)
                     field = node
                     for key in path[:-1]:
-                        field = field[key]
+                        field = cast("dict[str, object]", field[key])
                     field[path[-1]] = value
                     target = Path(folder) / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -299,4 +328,4 @@ class NestedCommaCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

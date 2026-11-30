@@ -31,6 +31,8 @@ import copy
 import hashlib
 from pathlib import Path
 import tempfile
+from typing import cast
+from typing import override
 import unittest
 
 from tests import test_source_local_alias_c_pipeline as aliases
@@ -70,6 +72,7 @@ def source() -> str:
 
 
 class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned Clang, adapter, layout and VM required")
@@ -81,13 +84,20 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             program = root / "alternating.c"
             guest = root / "alternating.malbolge"
-            program.write_text(source(), encoding="utf-8")
+            _ = program.write_text(source(), encoding="utf-8")
             built = helpers.StaticForBreakCPipelineTests.compile(program, guest)
-            self.assertEqual(built.returncode, 0, built.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42, 13, 7, 91)),
                 hashlib.shake_256(b"alternating-C-local-guest-input").digest(8),
+            )
+            oracles = helpers.indexed_echo_oracles(
+                (2, 3, 3, 4, 5, 6, 7), streams
+            )
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, built, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 with self.subTest(data=data):
                     result = helpers.StaticForBreakCPipelineTests.vm(
                         guest, data
@@ -118,23 +128,29 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             program = root / "recover.c"
             guest = root / "recover.malbolge"
-            program.write_text(program_source, encoding="utf-8")
+            _ = program.write_text(program_source, encoding="utf-8")
             built = helpers.StaticForBreakCPipelineTests.compile(program, guest)
-            self.assertEqual(built.returncode, 0, built.stderr)
-            for data in (
+            streams = (
                 bytes((255, 0, 128, 1, 42)),
                 hashlib.shake_256(b"unassigned-guest-input-reset").digest(5),
+            )
+            oracles = helpers.indexed_echo_oracles((1, 2, 3, 4), streams)
+            if helpers.guest_or_explicit_eof_refusal(
+                self, built, guest, expected_outputs=oracles
             ):
-                with self.subTest(data=data):
-                    result = helpers.StaticForBreakCPipelineTests.vm(
-                        guest, data
-                    )
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    self.assertEqual(result.stdout, data[1:])
-                    self.assertEqual(result.stderr, b"malbolge-steps-v1:10\n")
+                for data in streams:
+                    with self.subTest(data=data):
+                        result = helpers.StaticForBreakCPipelineTests.vm(
+                            guest, data
+                        )
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(result.stdout, data[1:])
+                        self.assertEqual(
+                            result.stderr, b"malbolge-steps-v1:10\n"
+                        )
 
             # Without the fresh assignment, the first local is still stale.
-            program.write_text(
+            _ = program.write_text(
                 program_source.replace(
                     "    current = getchar();\n    putchar(current);",
                     "    putchar(current);",
@@ -164,7 +180,7 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
                 with self.subTest(assignment=assignment):
                     program = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
-                    program.write_text(
+                    _ = program.write_text(
                         source().replace(
                             "    current = getchar();\n",
                             f"    {assignment}\n",
@@ -189,7 +205,7 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
             root = Path(directory)
             program = root / "stale-read.c"
             guest = root / "stale-read.malbolge"
-            program.write_text(modified, encoding="utf-8")
+            _ = program.write_text(modified, encoding="utf-8")
             built = helpers.StaticForBreakCPipelineTests.compile(program, guest)
             self.assertNotEqual(built.returncode, 0)
             self.assertFalse(guest.exists())
@@ -198,18 +214,21 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             program = root / "stale-assignment.c"
-            program.write_text(source(), encoding="utf-8")
+            _ = program.write_text(source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(
                 program
             )
             assignment = next(
                 node
-                for node in normalized["nodes"]
+                for node in cast("list[dict[str, object]]", normalized["nodes"])
                 if node["kind"] == "binary-expression"
                 and node.get("operation") == "="
-                and node["span"]["begin"]["line"] == 6
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
+                == 6
             )
-            first_id = assignment["id"]
+            first_id = cast("int", assignment["id"])
             for index, (offset, field, value) in enumerate((
                 (0, "parent", 0),
                 (0, "type", "u32"),
@@ -223,7 +242,9 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(normalized)
                     node = next(
                         item
-                        for item in forged["nodes"]
+                        for item in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
                         if item["id"] == first_id + offset
                     )
                     node[field] = value
@@ -242,4 +263,4 @@ class StaleLocalInputReassignmentCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

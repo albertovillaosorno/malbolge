@@ -35,7 +35,12 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+from tests.test_static_for_break_c_pipeline import indexed_echo_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -78,6 +83,7 @@ PURE_LOCAL_COMMA_BODY = (
 
 
 class LocalCommaCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest(
@@ -122,18 +128,28 @@ class LocalCommaCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "stream.c"
             target = Path(folder) / "stream.malbolge"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             compiled = self.compile(source, target)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
             rng = random.Random(0xC0_A1_2026)
             samples = [b"\x00\xff", b"\x80\x01", b"AB"]
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(2)) for _ in range(12)
             ]
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (0,) * 5 + (1,) * 4, tuple(samples)
+                ),
+            ):
+                return
+
+            def run_sample(data: bytes) -> subprocess.CompletedProcess[bytes]:
+                return self.vm(target, data)
+
             with ThreadPoolExecutor(max_workers=4) as executor:
-                guests = executor.map(
-                    lambda data: self.vm(target, data), samples
-                )
+                guests = executor.map(run_sample, samples)
                 for sample, guest in zip(samples, guests, strict=True):
                     with self.subTest(sample=sample):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -151,18 +167,30 @@ class LocalCommaCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "first-comma.c"
             target = Path(folder) / "first-comma.malbolge"
-            source.write_text(self.source(FIRST_COMMA_BODY))
+            _ = source.write_text(self.source(FIRST_COMMA_BODY))
             compiled = self.compile(source, target)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
             rng = random.Random(0xFC_2026)
             samples = [b"\x00\xff", b"\xff\x00", b"AZ", b"\x80\x7f"]
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(2)) for _ in range(12)
             ]
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (0,) * 6 + (1,) * 6, tuple(samples)
+                ),
+            ):
+                return
+
+            def run_sample(data: bytes) -> subprocess.CompletedProcess[bytes]:
+                return self.vm(target, data)
+
             with ThreadPoolExecutor(max_workers=4) as executor:
                 for sample, guest in zip(
                     samples,
-                    executor.map(lambda data: self.vm(target, data), samples),
+                    executor.map(run_sample, samples),
                     strict=True,
                 ):
                     with self.subTest(sample=sample):
@@ -190,16 +218,26 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                 with self.subTest(statement=statement):
                     source = Path(folder) / f"variant-{index}.c"
                     target = Path(folder) / f"variant-{index}.malbolge"
-                    source.write_text(
+                    _ = source.write_text(
                         self.source(
-                            "    int first = getchar();\n"
-                            "    putchar(first);\n"
-                            f"    {statement}\n"
+                            "".join((
+                                "    int first = getchar();\n",
+                                "    putchar(first);\n",
+                                f"    {statement}\n",
+                            ))
                         )
                     )
                     compiled = self.compile(source, target)
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     sample = b"\xff\x00"
+                    if not guest_or_explicit_eof_refusal(
+                        self,
+                        compiled,
+                        target,
+                        expected_outputs=indexed_echo_oracles(
+                            (0, *positions), (sample,)
+                        ),
+                    ):
+                        continue
                     guest = self.vm(target, sample)
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     expected = bytes((sample[0],)) + bytes(
@@ -218,16 +256,26 @@ class LocalCommaCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "pure-local.c"
             target = Path(folder) / "pure-local.malbolge"
-            source.write_text(self.source(PURE_LOCAL_COMMA_BODY))
+            _ = source.write_text(self.source(PURE_LOCAL_COMMA_BODY))
             compiled = self.compile(source, target)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
             rng = random.Random(0x5A_2026)
             samples = [0, 255, 128, 127]
             samples += [rng.getrandbits(8) for _ in range(8)]
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (0,) * 5, tuple(bytes((value,)) for value in samples)
+                ),
+            ):
+                return
+
+            def run_sample(value: int) -> subprocess.CompletedProcess[bytes]:
+                return self.vm(target, bytes((value,)))
+
             with ThreadPoolExecutor(max_workers=4) as executor:
-                guests = executor.map(
-                    lambda value: self.vm(target, bytes((value,))), samples
-                )
+                guests = executor.map(run_sample, samples)
                 for value, guest in zip(samples, guests, strict=True):
                     with self.subTest(value=value):
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -250,10 +298,12 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                     target = (
                         Path(folder) / f"unsupported-value-{index}.malbolge"
                     )
-                    source.write_text(
+                    _ = source.write_text(
                         self.source(
-                            "    int first = getchar();\n"
-                            f"    putchar(({expression}));\n"
+                            "".join((
+                                "    int first = getchar();\n",
+                                f"    putchar(({expression}));\n",
+                            ))
                         )
                     )
                     compiled = self.compile(source, target)
@@ -275,7 +325,7 @@ class LocalCommaCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "pure-local.c"
-            source.write_text(self.source(PURE_LOCAL_COMMA_BODY))
+            _ = source.write_text(self.source(PURE_LOCAL_COMMA_BODY))
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -292,16 +342,20 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                 timeout=20,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            original = json.loads(normalized.stdout)
+            original = cast("dict[str, object]", json.loads(normalized.stdout))
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(node_id=node_id, path=path):
                     changed = copy.deepcopy(original)
                     node = next(
-                        n for n in changed["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", changed["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     field = node
                     for key in path[:-1]:
-                        field = field[key]
+                        field = cast("dict[str, object]", field[key])
                     field[path[-1]] = value
                     target = Path(folder) / f"forged-value-{index}.malbolge"
                     result = subprocess.run(
@@ -357,7 +411,7 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                 index, (tail, _, _) = item
                 source = Path(folder) / f"first-{index}.c"
                 target = Path(folder) / f"first-{index}.malbolge"
-                source.write_text(
+                _ = source.write_text(
                     self.source("    int first = getchar();\n" + tail)
                 )
                 compiled = self.compile(source, target)
@@ -371,13 +425,26 @@ class LocalCommaCPipelineTests(unittest.TestCase):
             # Independent output paths make a bounded parallel matrix safe.
             with ThreadPoolExecutor(max_workers=3) as executor:
                 results = executor.map(run_case, enumerate(cases))
-                for (tail, positions, reads), (compiled, guest) in zip(
-                    cases, results, strict=True
-                ):
+                for index, (
+                    (tail, positions, reads),
+                    (compiled, guest),
+                ) in enumerate(zip(cases, results, strict=True)):
                     with self.subTest(tail=tail):
-                        self.assertEqual(
-                            compiled.returncode, 0, compiled.stderr
+                        target = Path(folder) / f"first-{index}.malbolge"
+                        published = guest_or_explicit_eof_refusal(
+                            self,
+                            compiled,
+                            target,
+                            expected_outputs=indexed_echo_oracles(
+                                positions, (sample,)
+                            ),
                         )
+                        if not positions:
+                            self.assertTrue(
+                                published, "unused input must remain executable"
+                            )
+                        if not published:
+                            continue
                         self.assertIsNotNone(guest)
                         assert guest is not None
                         self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -410,7 +477,7 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                 with self.subTest(tail=tail):
                     source = Path(folder) / f"unsupported-{index}.c"
                     target = Path(folder) / f"unsupported-{index}.malbolge"
-                    source.write_text(
+                    _ = source.write_text(
                         self.source("    int first = getchar();\n" + tail)
                     )
                     compiled = self.compile(source, target)
@@ -435,7 +502,7 @@ class LocalCommaCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "first-comma.c"
-            source.write_text(self.source(FIRST_COMMA_BODY))
+            _ = source.write_text(self.source(FIRST_COMMA_BODY))
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -452,16 +519,20 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                 timeout=20,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            original = json.loads(normalized.stdout)
+            original = cast("dict[str, object]", json.loads(normalized.stdout))
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(node_id=node_id, path=path):
                     changed = copy.deepcopy(original)
                     node = next(
-                        n for n in changed["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", changed["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     field = node
                     for key in path[:-1]:
-                        field = field[key]
+                        field = cast("dict[str, object]", field[key])
                     field[path[-1]] = value
                     target = Path(folder) / f"forged-first-{index}.malbolge"
                     result = subprocess.run(
@@ -487,13 +558,12 @@ class LocalCommaCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "stale-in-comma.c"
             target = Path(folder) / "stale-in-comma.malbolge"
-            source.write_text(
-                self.source(
-                    "    int first = getchar();\n"
-                    "    putchar(first);\n"
-                    "    putchar((getchar(), putchar(first)));\n"
-                )
+            body = (
+                "    int first = getchar();\n"
+                "    putchar(first);\n"
+                "    putchar((getchar(), putchar(first)));\n"
             )
+            _ = source.write_text(self.source(body))
             compiled = self.compile(source, target)
             self.assertNotEqual(compiled.returncode, 0)
             self.assertFalse(target.exists())
@@ -517,7 +587,7 @@ class LocalCommaCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "original.c"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             normalized = subprocess.run(
                 [
                     str(FRONTEND),
@@ -534,16 +604,20 @@ class LocalCommaCPipelineTests(unittest.TestCase):
                 timeout=20,
             )
             self.assertEqual(normalized.returncode, 0, normalized.stderr)
-            original = json.loads(normalized.stdout)
+            original = cast("dict[str, object]", json.loads(normalized.stdout))
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(node_id=node_id, path=path):
                     changed = copy.deepcopy(original)
                     node = next(
-                        n for n in changed["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", changed["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     field = node
                     for key in path[:-1]:
-                        field = field[key]
+                        field = cast("dict[str, object]", field[key])
                     field[path[-1]] = value
                     target = Path(folder) / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -576,11 +650,11 @@ class LocalCommaCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "stale.c"
             target = Path(folder) / "stale.malbolge"
-            source.write_text(self.source(body))
+            _ = source.write_text(self.source(body))
             compiled = self.compile(source, target)
             self.assertNotEqual(compiled.returncode, 0)
             self.assertFalse(target.exists())
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

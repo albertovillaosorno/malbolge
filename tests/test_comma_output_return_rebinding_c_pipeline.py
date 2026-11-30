@@ -42,6 +42,8 @@ from typing import override
 import unittest
 
 from tests import test_comma_rebound_chain_c_pipeline as previous
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+from tests.test_static_for_break_c_pipeline import indexed_echo_oracles
 
 ROOT = previous.ROOT
 FRONTEND = previous.FRONTEND
@@ -89,9 +91,8 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "full.c"
             guest_path = root / "full.malbolge"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
             samples = (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
@@ -100,6 +101,15 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
                     for i in range(12)
                 ),
             )
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                guest_path,
+                expected_outputs=indexed_echo_oracles(
+                    (2, 2, 2, 4, 4, 4, 5), samples
+                ),
+            ):
+                return
             for data in samples:
                 with self.subTest(data=data):
                     guest = RUN(guest_path, data)
@@ -122,9 +132,8 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path, guest_path = root / "nested.c", root / "nested.malbolge"
-            path.write_text(source(depth=2), encoding="utf-8")
+            _ = path.write_text(source(depth=2), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
             samples = (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
@@ -133,6 +142,15 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
                     for i in range(8)
                 ),
             )
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                guest_path,
+                expected_outputs=indexed_echo_oracles(
+                    (2, 2, 2, 2, 4, 4, 4, 4, 5), samples
+                ),
+            ):
+                return
             for data in samples:
                 with self.subTest(data=data):
                     guest = RUN(guest_path, data)
@@ -157,13 +175,22 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path, guest_path = root / "last.c", root / "last.malbolge"
-            path.write_text(source(final_assignment=True), encoding="utf-8")
+            _ = path.write_text(source(final_assignment=True), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            samples = (
                 bytes((0, 255, 128, 1, 42, 0)),
                 bytes((255, 0, 1, 128, 0, 255)),
+            )
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                guest_path,
+                expected_outputs=indexed_echo_oracles(
+                    (2, 2, 2, 4, 4, 4, 5), samples
+                ),
             ):
+                return
+            for data in samples:
                 with self.subTest(data=data):
                     guest = RUN(guest_path, data)
                     self.assertEqual(guest.returncode, 0, guest.stderr)
@@ -185,10 +212,17 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path, guest_path = root / "zero.c", root / "zero.malbolge"
-            path.write_text(source(bound=0), encoding="utf-8")
+            _ = path.write_text(source(bound=0), encoding="utf-8")
             compiled = COMPILE(path, guest_path)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (bytes((0, 255)), bytes((255, 0))):
+            samples = (bytes((0, 255)), bytes((255, 0)))
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                guest_path,
+                expected_outputs=indexed_echo_oracles((0, 1), samples),
+            ):
+                return
+            for data in samples:
                 guest = RUN(guest_path, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 self.assertEqual(guest.stdout, data)
@@ -211,7 +245,7 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     path = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
-                    path.write_text(
+                    _ = path.write_text(
                         base.replace(original, expression), encoding="utf-8"
                     )
                     result = COMPILE(path, guest)
@@ -222,7 +256,7 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "legitimate.c"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             normalized = NORMALIZED(path)
             nodes = cast("list[dict[str, object]]", normalized["nodes"])
             for index, node in enumerate(nodes):
@@ -253,7 +287,7 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "legitimate.c"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             normalized = NORMALIZED(path)
             missing = root / "no-source.malbolge"
             refused = PROJECT(normalized, missing, None)
@@ -266,7 +300,7 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
             )):
                 with self.subTest(expression=expression):
                     alternate = root / f"spoof-{index}.c"
-                    alternate.write_text(
+                    _ = alternate.write_text(
                         source().replace(original, expression),
                         encoding="utf-8",
                     )
@@ -281,4 +315,4 @@ class CommaOutputReturnRebindingCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

@@ -35,7 +35,12 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+from tests.test_static_for_break_c_pipeline import indexed_echo_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -59,6 +64,7 @@ BODY = (
 
 
 class DiscardedCommaCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned compiler and VM executables are not built")
@@ -106,22 +112,30 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
         )
         if result.returncode != 0:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
     def test_complete_seven_input_five_output_guest(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "comma-sequence.c"
             target = Path(folder) / "comma-sequence.malbolge"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             built = self.compile_source(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
-            self.assertTrue(target.is_file())
 
             rng = random.Random(0xC0A7_2026)
             samples = [b"\x00\xff\x80\x01\n\x7f\xfe", b"ABCDEFG"]
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(7)) for _ in range(10)
             ]
+
+            if not guest_or_explicit_eof_refusal(
+                self,
+                built,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (0, 0, 5, 6, 6), tuple(samples)
+                ),
+            ):
+                return
 
             def run_guest(data: bytes) -> subprocess.CompletedProcess[bytes]:
                 return subprocess.run(
@@ -148,7 +162,7 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "only-reads.c"
             target = Path(folder) / "only-reads.malbolge"
-            source.write_text(
+            _ = source.write_text(
                 self.source("    getchar(), getchar(), getchar();\n")
             )
             built = self.compile_source(source, target)
@@ -171,7 +185,7 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
                     source = Path(folder) / f"chain-{count}.c"
                     target = Path(folder) / f"chain-{count}.malbolge"
                     expression = ", ".join("getchar()" for _ in range(count))
-                    source.write_text(self.source(f"    {expression};\n"))
+                    _ = source.write_text(self.source(f"    {expression};\n"))
                     compiled = self.compile_source(source, target)
                     if count == 17:
                         self.assertNotEqual(compiled.returncode, 0)
@@ -212,7 +226,7 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(folder) / f"invalid-{index}.c"
                     target = Path(folder) / f"invalid-{index}.malbolge"
-                    source.write_text(
+                    _ = source.write_text(
                         self.source(
                             BODY.replace(
                                 "    getchar(), getchar(), getchar();\n",
@@ -243,17 +257,16 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "original.c"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             original = self.normalized(source)
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    nodes = forged["nodes"]
-                    assert isinstance(nodes, list)
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     node = next(n for n in nodes if n["id"] == node_id)
                     field = node
                     for key in path[:-1]:
-                        field = field[key]
+                        field = cast("dict[str, object]", field[key])
                     field[path[-1]] = value
                     target = Path(folder) / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -277,4 +290,4 @@ class DiscardedCommaCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

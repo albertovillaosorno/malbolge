@@ -45,11 +45,14 @@ from tests.test_source_local_alias_c_pipeline import (
     SourceLocalAliasCPipelineTests,
 )
 from tests.test_static_for_break_c_pipeline import ADAPTER
+from tests.test_static_for_break_c_pipeline import EOF_ORACLE_INPUTS
 from tests.test_static_for_break_c_pipeline import FRONTEND
 from tests.test_static_for_break_c_pipeline import LAYOUT
 from tests.test_static_for_break_c_pipeline import ROOT
 from tests.test_static_for_break_c_pipeline import StaticForBreakCPipelineTests
 from tests.test_static_for_break_c_pipeline import VM
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+from tests.test_static_for_break_c_pipeline import indexed_echo_oracles
 
 COMPILE = StaticForBreakCPipelineTests.compile
 PROJECT = SourceLocalAliasCPipelineTests.adapter
@@ -86,7 +89,6 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
             source, target = root / "whole.c", root / "whole.malbolge"
             _ = source.write_text(program(), encoding="utf-8")
             result = COMPILE(source, target)
-            self.assertEqual(result.returncode, 0, result.stderr)
             streams = (
                 bytes((0, 255, 128)),
                 bytes((255, 0, 1)),
@@ -96,6 +98,13 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                     for i in range(16)
                 ),
             )
+            if not guest_or_explicit_eof_refusal(
+                self,
+                result,
+                target,
+                expected_outputs=indexed_echo_oracles((0, 1, 1, 1, 2), streams),
+            ):
+                return
             for data in streams:
                 with self.subTest(data=data):
                     guest = StaticForBreakCPipelineTests.vm(target, data)
@@ -115,12 +124,21 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                 encoding="utf-8",
             )
             compiled = COMPILE(source, target)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1)),
                 bytes((255, 0, 1, 128)),
                 hashlib.shake_256(b"triple-comma-effects").digest(4),
+            )
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (1, 1, 2, 2, 2, 3), streams
+                ),
             ):
+                return
+            for data in streams:
                 guest = StaticForBreakCPipelineTests.vm(target, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 self.assertEqual(
@@ -139,32 +157,45 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                 source = root / "scoped.c"
                 target = root / "scoped.malbolge"
                 _ = source.write_text(
-                    "#include <stdio.h>\n"
-                    "void stream(void) {\n"
-                    "    int anchor = getchar();\n"
-                    f"    if ({selected}) {{\n"
-                    "        int seen = (putchar(getchar()), getchar());\n"
-                    "        putchar(seen);\n"
-                    "    } else {\n"
-                    "        putchar(anchor);\n"
-                    "    }\n"
-                    "    for (int i = 0; i < 2; ++i) {\n"
-                    "        int stage = (getchar(), putchar(getchar()));\n"
-                    "        putchar(stage);\n"
-                    "    }\n"
-                    "    putchar(getchar());\n"
-                    "}\n",
+                    (
+                        "#include <stdio.h>\n"
+                        "void stream(void) {\n"
+                        "    int anchor = getchar();\n"
+                        f"    if ({selected}) {{\n"
+                        "        int seen = (putchar(getchar()), getchar());\n"
+                        "        putchar(seen);\n"
+                        "    } else {\n"
+                        "        putchar(anchor);\n"
+                        "    }\n"
+                        "    for (int i = 0; i < 2; ++i) {\n"
+                        "        int stage = (getchar(), putchar(getchar()));\n"
+                        "        putchar(stage);\n"
+                        "    }\n"
+                        "    putchar(getchar());\n"
+                        "}\n"
+                    ),
                     encoding="utf-8",
                 )
                 compiled = COMPILE(source, target)
-                self.assertEqual(compiled.returncode, 0, compiled.stderr)
                 count = 8 if selected else 6
-                for data in (
+                streams = (
                     bytes((0, 255, 128, 1, 42, 7, 254, 3))[:count],
                     hashlib.shake_256(
                         b"scoped-comma-local-" + bytes((selected,))
                     ).digest(count),
+                )
+                indices = (
+                    (1, 2, 4, 4, 6, 6, 7) if selected else (0, 2, 2, 4, 4, 5)
+                )
+                expected_outputs = {
+                    data: bytes(data.ljust(count, b"\xff")[i] for i in indices)
+                    for data in (*EOF_ORACLE_INPUTS, *streams)
+                }
+                if not guest_or_explicit_eof_refusal(
+                    self, compiled, target, expected_outputs=expected_outputs
                 ):
+                    continue
+                for data in streams:
                     guest = StaticForBreakCPipelineTests.vm(target, data)
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     skipped_prefix = (data[0], data[2], data[2])
@@ -180,7 +211,7 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                         ))
                         if selected
                         else bytes(
-                            skipped_prefix + (data[4], data[4], data[5]),
+                            (*skipped_prefix, data[4], data[4], data[5]),
                         )
                     )
                     self.assertEqual(guest.stdout, expected)
@@ -188,6 +219,81 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                     self.assertEqual(
                         guest.stderr, f"malbolge-steps-v1:{steps}\n".encode()
                     )
+
+    def test_signed_comma_initializer_and_alias_output_refuse(self) -> None:
+        cases = (
+            (
+                "int current = (getchar(), getchar());",
+                "putchar(current);",
+                (1,),
+            ),
+            (
+                (
+                    "int current = getchar();\n"
+                    "    int other = (getchar(), getchar());"
+                ),
+                "putchar(other);",
+                (2,),
+            ),
+            (
+                (
+                    "int current = (getchar(), getchar());\n"
+                    "    int alias = current;"
+                ),
+                "putchar(alias);",
+                (1,),
+            ),
+        )
+        for declaration, output, indices in cases:
+            with (
+                self.subTest(declaration=declaration, output=output),
+                tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory,
+            ):
+                source = Path(directory) / "signed-comma.c"
+                target = source.with_suffix(".malbolge")
+                _ = source.write_text(
+                    (
+                        f"#include <stdio.h>\nvoid stream(void) {{\n"
+                        f"    {declaration}\n    {output}\n}}\n"
+                    ),
+                    encoding="utf-8",
+                )
+                result = COMPILE(source, target)
+                self.assertFalse(
+                    guest_or_explicit_eof_refusal(
+                        self,
+                        result,
+                        target,
+                        expected_outputs=indexed_echo_oracles(
+                            indices, (b"\x00\xffA",)
+                        ),
+                    )
+                )
+
+    def test_unused_signed_comma_initializer_preserves_reads(self) -> None:
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
+            source = Path(directory) / "unused-comma.c"
+            target = source.with_suffix(".malbolge")
+            _ = source.write_text(
+                (
+                    "#include <stdio.h>\nvoid stream(void) {\n"
+                    "    int current = (getchar(), getchar());\n}\n"
+                ),
+                encoding="utf-8",
+            )
+            result = COMPILE(source, target)
+            self.assertTrue(
+                guest_or_explicit_eof_refusal(
+                    self,
+                    result,
+                    target,
+                    expected_outputs=indexed_echo_oracles((), (b"\x00\xffA",)),
+                )
+            )
+            guest = StaticForBreakCPipelineTests.vm(target, b"\x00\xffA")
+            self.assertEqual(guest.returncode, 0, guest.stderr)
+            self.assertEqual(guest.stdout, b"")
+            self.assertEqual(guest.stderr, b"malbolge-steps-v1:3\n")
 
     def test_source_witness_cannot_hide_extra_effects(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
@@ -251,13 +357,15 @@ class CommaInitializedLocalCPipelineTests(unittest.TestCase):
                     source = root / f"stale-{index}.c"
                     target = root / f"stale-{index}.malbolge"
                     _ = source.write_text(
-                        "#include <stdio.h>\n"
-                        "void stream(void) {\n"
-                        "    int before = getchar();\n"
-                        f"    int seen = {initializer};\n"
-                        "    putchar(before);\n"
-                        "    putchar(seen);\n"
-                        "}\n",
+                        (
+                            "#include <stdio.h>\n"
+                            "void stream(void) {\n"
+                            "    int before = getchar();\n"
+                            f"    int seen = {initializer};\n"
+                            "    putchar(before);\n"
+                            "    putchar(seen);\n"
+                            "}\n"
+                        ),
                         encoding="utf-8",
                     )
                     result = COMPILE(source, target)

@@ -131,7 +131,8 @@ class CommaReassignedLocalCPipelineTests(unittest.TestCase):
                 "void stream(void) {\n"
                 "    int current = getchar();\n"
                 "    int other = getchar();\n"
-                "    current = (getchar(), putchar(putchar(getchar())), getchar());\n"
+                "    current = (getchar(), "
+                "putchar(putchar(getchar())), getchar());\n"
                 "    putchar(current);\n"
                 "    putchar(getchar());\n"
                 "}\n",

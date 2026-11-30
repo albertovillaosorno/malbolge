@@ -58,7 +58,9 @@ PROJECT = previous.PROJECT
 def source(
     *,
     bound: int = 3,
-    expression: str = "current = getchar(), putchar(current = getchar()), current",
+    expression: str = (
+        "current = getchar(), putchar(current = getchar()), current"
+    ),
 ) -> str:
     return (
         "#include <stdio.h>\n"

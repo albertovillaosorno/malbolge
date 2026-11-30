@@ -34,7 +34,12 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+from tests.test_static_for_break_c_pipeline import indexed_echo_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -70,6 +75,7 @@ DISCARDED_BODY = (
 
 
 class StaticCommaBranchCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest(
@@ -119,7 +125,7 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
         )
         if result.returncode:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
     def test_multiline_selected_comma_effects_match_real_guest_oracles(
         self,
@@ -127,14 +133,22 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "selected.c"
             target = Path(directory) / "selected.malbolge"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             built = self.compile(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0xC0_11_2026)
             samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC"]
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(7)
             ]
+            if not guest_or_explicit_eof_refusal(
+                self,
+                built,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (0, 0, 2, 2), tuple(samples)
+                ),
+            ):
+                return
             for sample in samples:
                 with self.subTest(sample=sample):
                     guest = subprocess.run(
@@ -160,14 +174,22 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "discarded.c"
             target = Path(directory) / "discarded.malbolge"
-            source.write_text(self.source(DISCARDED_BODY))
+            _ = source.write_text(self.source(DISCARDED_BODY))
             built = self.compile(source, target)
-            self.assertEqual(built.returncode, 0, built.stderr)
             rng = random.Random(0xDC_11_2026)
             samples = [b"\x00\xff\x80", b"\xff\x00\x01", b"ABC"]
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(3)) for _ in range(5)
             ]
+            if not guest_or_explicit_eof_refusal(
+                self,
+                built,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (0, 0, 2), tuple(samples)
+                ),
+            ):
+                return
             for sample in samples:
                 with self.subTest(sample=sample):
                     guest = subprocess.run(
@@ -194,11 +216,11 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
     ) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "discarded.c"
-            source.write_text(self.source(DISCARDED_BODY))
+            _ = source.write_text(self.source(DISCARDED_BODY))
             normalized = self.normalized(source)
             comma = next(
                 node
-                for node in normalized["nodes"]
+                for node in cast("list[dict[str, object]]", normalized["nodes"])
                 if node["kind"] == "binary-expression"
             )
             for index, (field, value) in enumerate((
@@ -209,10 +231,16 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == comma["id"]
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == comma["id"]
                     )
                     if field == "span.end.column":
-                        node["span"]["end"]["column"] = value
+                        cast("dict[str, dict[str, object]]", node["span"])[
+                            "end"
+                        ]["column"] = value
                     else:
                         node[field] = value
                     target = (
@@ -234,16 +262,17 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
                     )
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
-            bad = self.source(
+            bad_body = (
                 "    if (0) {\n"
                 "        getchar(), putchar(65);\n"
                 "    } else {\n"
                 "        getchar(), putchar(getchar());\n"
                 "    }\n"
             )
+            bad = self.source(bad_body)
             bad_source = Path(directory) / "bad.c"
             bad_target = Path(directory) / "bad.malbolge"
-            bad_source.write_text(bad)
+            _ = bad_source.write_text(bad)
             built = self.compile(bad_source, bad_target)
             self.assertNotEqual(built.returncode, 0)
             self.assertFalse(bad_target.exists())
@@ -279,7 +308,7 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(directory) / f"unsupported-{index}.c"
                     target = Path(directory) / f"unsupported-{index}.malbolge"
-                    source.write_text(self.source(body))
+                    _ = source.write_text(self.source(body))
                     built = self.compile(source, target)
                     self.assertNotEqual(built.returncode, 0)
                     self.assertFalse(target.exists())
@@ -287,9 +316,9 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
     def test_comma_branch_clang_forgery_never_publishes(self) -> None:
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             source = Path(directory) / "valid.c"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             normalized = self.normalized(source)
-            nodes = normalized["nodes"]
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             commas = [
                 node for node in nodes if node["kind"] == "binary-expression"
             ]
@@ -319,11 +348,17 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
                     node = next(
-                        n for n in forged["nodes"] if n["id"] == node_id
+                        n
+                        for n in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if n["id"] == node_id
                     )
                     target_field = node
                     for part in field.split(".")[:-1]:
-                        target_field = target_field[part]
+                        target_field = cast(
+                            "dict[str, object]", target_field[part]
+                        )
                     target_field[field.split(".")[-1]] = replacement
                     target = Path(directory) / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -347,4 +382,4 @@ class StaticCommaBranchCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

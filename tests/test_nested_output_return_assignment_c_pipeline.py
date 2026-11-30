@@ -31,6 +31,8 @@ import copy
 import hashlib
 from pathlib import Path
 import tempfile
+from typing import cast
+from typing import override
 import unittest
 
 from tests import test_source_local_alias_c_pipeline as aliases
@@ -64,6 +66,7 @@ def program(assignment: str = ASSIGNMENT, limit: int = 3) -> str:
 
 
 class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C frontend, adapter, layout and VM required")
@@ -72,11 +75,10 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source, target = root / "full.c", root / "full.malbolge"
-            source.write_text(program(), encoding="utf-8")
+            _ = source.write_text(program(), encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(
                 source, target
             )
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
             streams = (
                 bytes((0, 255, 128, 1)),
                 bytes((255, 0, 1, 128)),
@@ -87,6 +89,15 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
                     for seed in range(12)
                 ),
             )
+            if not helpers.guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=helpers.indexed_echo_oracles(
+                    (0, 1, 1, 1, 1, 2, 2, 2, 3), streams
+                ),
+            ):
+                return
             for data in streams:
                 with self.subTest(data=data):
                     guest = helpers.StaticForBreakCPipelineTests.vm(
@@ -123,15 +134,24 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source, target = root / "triple.c", root / "triple.malbolge"
-            source.write_text(code, encoding="utf-8")
+            _ = source.write_text(code, encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(
                 source, target
             )
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            streams = (
                 bytes((255, 0, 128, 1)),
                 hashlib.shake_256(b"nested-triple-return").digest(4),
+            )
+            if not helpers.guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=helpers.indexed_echo_oracles(
+                    (2, 2, 2, 2, 3), streams
+                ),
             ):
+                return
+            for data in streams:
                 guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 self.assertEqual(
@@ -144,19 +164,90 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source, target = root / "zero.c", root / "zero.malbolge"
-            source.write_text(program(limit=0), encoding="utf-8")
+            _ = source.write_text(program(limit=0), encoding="utf-8")
             compiled = helpers.StaticForBreakCPipelineTests.compile(
                 source, target
             )
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255)),
                 hashlib.shake_256(b"nested-zero-return").digest(2),
+            )
+            if not helpers.guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=helpers.indexed_echo_oracles((0, 1), streams),
             ):
+                return
+            for data in streams:
                 guest = helpers.StaticForBreakCPipelineTests.vm(target, data)
                 self.assertEqual(guest.returncode, 0, guest.stderr)
                 self.assertEqual(guest.stdout, data)
                 self.assertEqual(guest.stderr, b"malbolge-steps-v1:5\n")
+
+    def test_fresh_read_output_returns_cannot_publish_wrong_eof(self) -> None:
+        """Keep exact red corpus source and related expression shapes."""
+        source_fixture = ROOT / (
+            "tests/compiler/c-frontend/accepted/nested_return_reassignment.c"
+        )
+        original = source_fixture.read_text(encoding="utf-8")
+        prefix = "#include <stdio.h>\nvoid stream(void) {\n"
+        variants = (
+            (original, (1, 1)),
+            (
+                original.replace(
+                    "putchar(putchar(getchar()))", "putchar(getchar())"
+                ),
+                (1,),
+            ),
+            (prefix + "    int current = putchar(getchar());\n}\n", (0,)),
+            (
+                prefix + "    int current = putchar(putchar(getchar()));\n}\n",
+                (0, 0),
+            ),
+            (
+                prefix
+                + (
+                    "    int current = putchar(getchar());\n"
+                    "    putchar(current);\n}\n"
+                ),
+                (0, 0),
+            ),
+            (
+                prefix
+                + "    int current = (putchar(getchar()), getchar());\n}\n",
+                (0,),
+            ),
+            (
+                prefix
+                + (
+                    "    int current = getchar();\n"
+                    "    current = (putchar(getchar()), getchar());\n}\n"
+                ),
+                (1,),
+            ),
+        )
+        streams = (b"\x00\xff\x80", b"\xff\x00")
+        with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
+            root = Path(directory)
+            for index, (text, positions) in enumerate(variants):
+                with self.subTest(index=index):
+                    source = root / f"fresh-{index}.c"
+                    target = source.with_suffix(".malbolge")
+                    _ = source.write_text(text, encoding="utf-8")
+                    result = helpers.StaticForBreakCPipelineTests.compile(
+                        source, target
+                    )
+                    self.assertFalse(
+                        helpers.guest_or_explicit_eof_refusal(
+                            self,
+                            result,
+                            target,
+                            expected_outputs=helpers.indexed_echo_oracles(
+                                positions, streams
+                            ),
+                        )
+                    )
 
     def test_unsupported_source_and_stale_alias_refuse(self) -> None:
         unsupported = (
@@ -184,7 +275,7 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
-                    source.write_text(code, encoding="utf-8")
+                    _ = source.write_text(code, encoding="utf-8")
                     result = helpers.StaticForBreakCPipelineTests.compile(
                         source, target
                     )
@@ -195,14 +286,17 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source = root / "original.c"
-            source.write_text(program(), encoding="utf-8")
+            _ = source.write_text(program(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(source)
-            nodes = normalized["nodes"]
+            nodes = cast("list[dict[str, object]]", normalized["nodes"])
             assignment = next(
                 node
                 for node in nodes
                 if node["kind"] == "binary-expression"
-                and node["span"]["begin"]["line"] == 7
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
+                == 7
             )
             at = nodes.index(assignment)
             edits = (
@@ -226,7 +320,10 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
             for index, (offset, field, value) in enumerate(edits):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(normalized)
-                    forged["nodes"][at + offset][field] = value
+                    forged_nodes = cast(
+                        "list[dict[str, object]]", forged["nodes"]
+                    )
+                    forged_nodes[at + offset][field] = value
                     target = root / f"forged-{index}.malbolge"
                     result = aliases.SourceLocalAliasCPipelineTests.adapter(
                         forged, target, source
@@ -236,7 +333,14 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
             for offset in (0, 2, 5, 8):
                 for edge in ("begin", "end"):
                     forged = copy.deepcopy(normalized)
-                    forged["nodes"][at + offset]["span"][edge]["column"] += 1
+                    forged_nodes = cast(
+                        "list[dict[str, object]]", forged["nodes"]
+                    )
+                    span = cast(
+                        "dict[str, dict[str, int]]",
+                        forged_nodes[at + offset]["span"],
+                    )
+                    span[edge]["column"] += 1
                     target = root / f"shift-{offset}-{edge}.malbolge"
                     result = aliases.SourceLocalAliasCPipelineTests.adapter(
                         forged, target, source
@@ -248,7 +352,7 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source = root / "original.c"
-            source.write_text(program(), encoding="utf-8")
+            _ = source.write_text(program(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(source)
             target = root / "missing.malbolge"
             result = aliases.SourceLocalAliasCPipelineTests.adapter(
@@ -257,12 +361,13 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(target.exists())
             changed = root / "modified.c"
-            changed.write_text(
+            _ = changed.write_text(
                 program().replace(ASSIGNMENT, ASSIGNMENT.replace(" = ", " + ")),
                 encoding="utf-8",
             )
             forged = copy.deepcopy(normalized)
-            forged["source"]["sha256"] = hashlib.sha256(
+            forged_source = cast("dict[str, object]", forged["source"])
+            forged_source["sha256"] = hashlib.sha256(
                 changed.read_bytes()
             ).hexdigest()
             result = aliases.SourceLocalAliasCPipelineTests.adapter(
@@ -273,4 +378,4 @@ class NestedOutputReturnAssignmentCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

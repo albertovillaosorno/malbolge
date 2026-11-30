@@ -35,7 +35,12 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+from tests.test_static_for_break_c_pipeline import indexed_echo_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -55,6 +60,7 @@ BODY = (
 
 
 class MixedCommaArgumentCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler and VM have not been built")
@@ -102,7 +108,7 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
         )
         if p.returncode:
             raise AssertionError(p.stderr)
-        return json.loads(p.stdout)
+        return cast("dict[str, object]", json.loads(p.stdout))
 
     @staticmethod
     def vm(target: Path, data: bytes) -> subprocess.CompletedProcess[bytes]:
@@ -118,18 +124,28 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "value.c"
             target = Path(folder) / "value.malbolge"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             compiled = self.compile(source, target)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
             rng = random.Random(0xC0AA_2026)
             data = [b"\x00\xff\x80\x01", b"ABCD"]
             data += [
                 bytes(rng.getrandbits(8) for _ in range(4)) for _ in range(10)
             ]
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (1, 1, 2, 3), tuple(data)
+                ),
+            ):
+                return
+
+            def run_sample(sample: bytes) -> subprocess.CompletedProcess[bytes]:
+                return self.vm(target, sample)
+
             with ThreadPoolExecutor(max_workers=6) as executor:
-                results = executor.map(
-                    lambda sample: self.vm(target, sample), data
-                )
+                results = executor.map(run_sample, data)
                 for sample, result in zip(data, results, strict=True):
                     oracle = bytes((sample[1], sample[1], sample[2], sample[3]))
                     self.assertEqual(result.returncode, 0, result.stderr)
@@ -141,7 +157,7 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
             source = Path(folder) / "oversized.c"
             target = Path(folder) / "oversized.malbolge"
             parts = ["getchar()"] * 16 + ["putchar(getchar())"]
-            source.write_text(
+            _ = source.write_text(
                 self.source("    putchar((" + ", ".join(parts) + "));\n")
             )
             result = self.compile(source, target)
@@ -165,7 +181,7 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(folder) / f"invalid-{index}.c"
                     target = Path(folder) / f"invalid-{index}.malbolge"
-                    source.write_text(self.source(f"    {expression};\n"))
+                    _ = source.write_text(self.source(f"    {expression};\n"))
                     result = self.compile(source, target)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
@@ -191,17 +207,16 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "original.c"
-            source.write_text(self.source(BODY))
+            _ = source.write_text(self.source(BODY))
             original = self.normalized(source)
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    nodes = forged["nodes"]
-                    assert isinstance(nodes, list)
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     node = next(n for n in nodes if n["id"] == node_id)
                     field = node
                     for key in path[:-1]:
-                        field = field[key]
+                        field = cast("dict[str, object]", field[key])
                     field[path[-1]] = value
                     target = Path(folder) / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -225,4 +240,4 @@ class MixedCommaArgumentCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

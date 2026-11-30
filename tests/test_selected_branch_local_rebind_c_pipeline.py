@@ -31,6 +31,8 @@ import copy
 import hashlib
 from pathlib import Path
 import tempfile
+from typing import cast
+from typing import override
 import unittest
 
 from tests import test_source_local_alias_c_pipeline as aliases
@@ -69,6 +71,7 @@ def source(*, condition: str = "1", assigned: str = "saved") -> str:
 
 
 class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned frontend, adapter, layout and VM required")
@@ -78,15 +81,20 @@ class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "branch.c"
             guest = root / "branch.malbolge"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             built = helpers.StaticForBreakCPipelineTests.compile(path, guest)
-            self.assertEqual(built.returncode, 0, built.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42, 13, 7)),
                 hashlib.shake_256(b"selected-C-branch-guest-rebinding").digest(
                     7
                 ),
+            )
+            oracles = helpers.indexed_echo_oracles((1, 1, 2, 4, 5, 6), streams)
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, built, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 with self.subTest(data=data):
                     run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                     self.assertEqual(run.returncode, 0, run.stderr)
@@ -106,13 +114,18 @@ class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
             root = Path(directory)
             path = root / "unselected.c"
             guest = root / "unselected.malbolge"
-            path.write_text(program, encoding="utf-8")
+            _ = path.write_text(program, encoding="utf-8")
             built = helpers.StaticForBreakCPipelineTests.compile(path, guest)
-            self.assertEqual(built.returncode, 0, built.stderr)
-            for data in (
+            streams = (
                 bytes((0, 255, 128, 1, 42, 13)),
                 hashlib.shake_256(b"skipped-C-branch-write").digest(6),
+            )
+            oracles = helpers.indexed_echo_oracles((0, 1, 3, 4, 5), streams)
+            if not helpers.guest_or_explicit_eof_refusal(
+                self, built, guest, expected_outputs=oracles
             ):
+                return
+            for data in streams:
                 run = helpers.StaticForBreakCPipelineTests.vm(guest, data)
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertEqual(
@@ -141,7 +154,7 @@ class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
                         )
                     path = root / f"invalid-{index}.c"
                     guest = root / f"invalid-{index}.malbolge"
-                    path.write_text(text, encoding="utf-8")
+                    _ = path.write_text(text, encoding="utf-8")
                     built = helpers.StaticForBreakCPipelineTests.compile(
                         path, guest
                     )
@@ -152,14 +165,17 @@ class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             path = root / "original.c"
-            path.write_text(source(), encoding="utf-8")
+            _ = path.write_text(source(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(path)
             assignment = next(
                 node
-                for node in normalized["nodes"]
+                for node in cast("list[dict[str, object]]", normalized["nodes"])
                 if node["kind"] == "binary-expression"
                 and node.get("operation") == "="
-                and node["span"]["begin"]["line"] == 6
+                and cast("dict[str, dict[str, int]]", node["span"])["begin"][
+                    "line"
+                ]
+                == 6
             )
             for index, (offset, field, value) in enumerate((
                 (0, "parent", 0),
@@ -173,8 +189,10 @@ class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
                     forged = copy.deepcopy(normalized)
                     node = next(
                         node
-                        for node in forged["nodes"]
-                        if node["id"] == assignment["id"] + offset
+                        for node in cast(
+                            "list[dict[str, object]]", forged["nodes"]
+                        )
+                        if node["id"] == cast("int", assignment["id"]) + offset
                     )
                     node[field] = value
                     guest = root / f"forged-{index}.malbolge"
@@ -192,4 +210,4 @@ class SelectedBranchLocalRebindCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

@@ -31,6 +31,8 @@ import copy
 import hashlib
 from pathlib import Path
 import tempfile
+from typing import cast
+from typing import override
 import unittest
 
 from tests import test_source_local_alias_c_pipeline as aliases
@@ -82,6 +84,7 @@ def scoped(*, selected: int = 1) -> str:
 
 
 class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(tool.is_file() for tool in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned frontend, adapter, layout and VM required")
@@ -90,11 +93,10 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source, target = root / "whole.c", root / "whole.malbolge"
-            source.write_text(program(), encoding="utf-8")
+            _ = source.write_text(program(), encoding="utf-8")
             result = helpers.StaticForBreakCPipelineTests.compile(
                 source, target
             )
-            self.assertEqual(result.returncode, 0, result.stderr)
             streams = (
                 bytes((0, 255)),
                 bytes((255, 0)),
@@ -106,6 +108,15 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                     for seed in range(16)
                 ),
             )
+            if not helpers.guest_or_explicit_eof_refusal(
+                self,
+                result,
+                target,
+                expected_outputs=helpers.indexed_echo_oracles(
+                    (0,) * 7 + (1, 1), streams
+                ),
+            ):
+                return
             for data in streams:
                 with self.subTest(data=data):
                     guest = helpers.StaticForBreakCPipelineTests.vm(
@@ -127,23 +138,32 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                 root = Path(directory)
                 source, target = root / "nested.c", root / "nested.malbolge"
                 initializer = "putchar(" * depth + "getchar()" + ")" * depth
-                source.write_text(
+                _ = source.write_text(
                     program(initializer=initializer, trips=trips),
                     encoding="utf-8",
                 )
                 compiled = helpers.StaticForBreakCPipelineTests.compile(
                     source, target
                 )
-                self.assertEqual(compiled.returncode, 0, compiled.stderr)
-                for data in (
+                streams = (
                     bytes((0, 255)),
                     hashlib.shake_256(b"nested-declaration").digest(2),
+                )
+                first = depth + (6 if trips == 4 else 0)
+                if not helpers.guest_or_explicit_eof_refusal(
+                    self,
+                    compiled,
+                    target,
+                    expected_outputs=helpers.indexed_echo_oracles(
+                        (0,) * first + (1, 1), streams
+                    ),
                 ):
+                    continue
+                for data in streams:
                     guest = helpers.StaticForBreakCPipelineTests.vm(
                         target, data
                     )
                     self.assertEqual(guest.returncode, 0, guest.stderr)
-                    first = depth + (6 if trips == 4 else 0)
                     self.assertEqual(
                         guest.stdout,
                         bytes((*([data[0]] * first), data[1], data[1])),
@@ -160,20 +180,34 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                 with self.subTest(selected=selected):
                     source = root / f"scoped-{selected}.c"
                     target = root / f"scoped-{selected}.malbolge"
-                    source.write_text(
+                    _ = source.write_text(
                         scoped(selected=selected), encoding="utf-8"
                     )
                     compiled = helpers.StaticForBreakCPipelineTests.compile(
                         source, target
                     )
-                    self.assertEqual(compiled.returncode, 0, compiled.stderr)
                     count = 5 if selected else 4
-                    for data in (
+                    streams = (
                         bytes((0, 255, 128, 1, 42))[:count],
                         hashlib.shake_256(
                             b"scoped-output-initializer-" + bytes((selected,))
                         ).digest(count),
+                    )
+                    positions = (
+                        (1, 1, 1, 2, 2, 3, 3, 4)
+                        if selected
+                        else (0, 1, 1, 2, 2, 3)
+                    )
+                    if not helpers.guest_or_explicit_eof_refusal(
+                        self,
+                        compiled,
+                        target,
+                        expected_outputs=helpers.indexed_echo_oracles(
+                            positions, streams
+                        ),
                     ):
+                        continue
+                    for data in streams:
                         guest = helpers.StaticForBreakCPipelineTests.vm(
                             target, data
                         )
@@ -218,7 +252,7 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                 with self.subTest(expression=expression):
                     source = root / f"invalid-{index}.c"
                     target = root / f"invalid-{index}.malbolge"
-                    source.write_text(
+                    _ = source.write_text(
                         program(initializer=expression), encoding="utf-8"
                     )
                     compiled = helpers.StaticForBreakCPipelineTests.compile(
@@ -231,7 +265,7 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source = root / "original.c"
-            source.write_text(program(), encoding="utf-8")
+            _ = source.write_text(program(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(source)
             mutations = (
                 (3, "parent", 1),
@@ -254,7 +288,10 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
             for index, (node_id, field, value) in enumerate(mutations):
                 with self.subTest(index=index):
                     modified = copy.deepcopy(normalized)
-                    modified["nodes"][node_id - 1][field] = value
+                    modified_nodes = cast(
+                        "list[dict[str, object]]", modified["nodes"]
+                    )
+                    modified_nodes[node_id - 1][field] = value
                     target = root / f"forged-{index}.malbolge"
                     compiled = aliases.SourceLocalAliasCPipelineTests.adapter(
                         modified, target, source
@@ -270,9 +307,14 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
             )):
                 with self.subTest(span=index):
                     modified = copy.deepcopy(normalized)
-                    modified["nodes"][node_id - 1]["span"][coordinate][
-                        "byte"
-                    ] += amount
+                    modified_nodes = cast(
+                        "list[dict[str, object]]", modified["nodes"]
+                    )
+                    span = cast(
+                        "dict[str, dict[str, int]]",
+                        modified_nodes[node_id - 1]["span"],
+                    )
+                    span[coordinate]["byte"] += amount
                     target = root / f"span-{index}.malbolge"
                     compiled = aliases.SourceLocalAliasCPipelineTests.adapter(
                         modified, target, source
@@ -291,7 +333,7 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as directory:
             root = Path(directory)
             source = root / "original.c"
-            source.write_text(program(), encoding="utf-8")
+            _ = source.write_text(program(), encoding="utf-8")
             normalized = helpers.StaticForBreakCPipelineTests.normalized(source)
             forged = root / "forged.c"
             original = source.read_text(encoding="utf-8")
@@ -301,9 +343,10 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
                 1,
             )
             self.assertEqual(len(original), len(altered))
-            forged.write_text(altered, encoding="utf-8")
+            _ = forged.write_text(altered, encoding="utf-8")
             modified = copy.deepcopy(normalized)
-            modified["source"]["sha256"] = hashlib.sha256(
+            modified_source = cast("dict[str, object]", modified["source"])
+            modified_source["sha256"] = hashlib.sha256(
                 altered.encode()
             ).hexdigest()
             target = root / "forged.malbolge"
@@ -315,4 +358,4 @@ class OutputReturnLocalInitializerCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()

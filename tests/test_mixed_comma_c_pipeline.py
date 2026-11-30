@@ -35,7 +35,12 @@ import random
 import subprocess
 import sys
 import tempfile
+from typing import cast
+from typing import override
 import unittest
+
+from tests.test_static_for_break_c_pipeline import guest_or_explicit_eof_refusal
+from tests.test_static_for_break_c_pipeline import indexed_echo_oracles
 
 ROOT = Path(__file__).resolve().parents[1]
 DRIVER = ROOT / "src/interface/command-line/composition/scripts/c2malbolge.py"
@@ -57,6 +62,7 @@ MIXED = (
 
 
 class MixedCommaCPipelineTests(unittest.TestCase):
+    @override
     def setUp(self) -> None:
         if not all(path.is_file() for path in (FRONTEND, ADAPTER, LAYOUT, VM)):
             self.skipTest("pinned C compiler and normative VM are not built")
@@ -104,7 +110,7 @@ class MixedCommaCPipelineTests(unittest.TestCase):
         )
         if result.returncode != 0:
             raise AssertionError(result.stderr)
-        return json.loads(result.stdout)
+        return cast("dict[str, object]", json.loads(result.stdout))
 
     @staticmethod
     def run_guest(
@@ -122,20 +128,29 @@ class MixedCommaCPipelineTests(unittest.TestCase):
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "mixed.c"
             target = Path(folder) / "mixed.malbolge"
-            source.write_text(self.source(MIXED))
+            _ = source.write_text(self.source(MIXED))
             compiled = self.compile(source, target)
-            self.assertEqual(compiled.returncode, 0, compiled.stderr)
-            self.assertTrue(target.is_file())
 
             rng = random.Random(0xC0A5_2026)
             samples = [b"\x00\xff\x80\x01\x7f", b"ABCDE"]
             samples += [
                 bytes(rng.getrandbits(8) for _ in range(5)) for _ in range(10)
             ]
+            if not guest_or_explicit_eof_refusal(
+                self,
+                compiled,
+                target,
+                expected_outputs=indexed_echo_oracles(
+                    (0, 0, 2, 4, 4), tuple(samples)
+                ),
+            ):
+                return
+
+            def run_sample(data: bytes) -> subprocess.CompletedProcess[bytes]:
+                return self.run_guest(target, data)
+
             with ThreadPoolExecutor(max_workers=6) as executor:
-                results = executor.map(
-                    lambda data: self.run_guest(target, data), samples
-                )
+                results = executor.map(run_sample, samples)
                 for stdin, result in zip(samples, results, strict=True):
                     first, _, middle, _, final = stdin
                     oracle = bytes((first, first, middle, final, final))
@@ -153,7 +168,7 @@ class MixedCommaCPipelineTests(unittest.TestCase):
                         "putchar(getchar())" if i % 2 else "getchar()"
                         for i in range(count)
                     ]
-                    source.write_text(
+                    _ = source.write_text(
                         self.source("    " + ", ".join(parts) + ";\n")
                     )
                     result = self.compile(source, target)
@@ -161,8 +176,16 @@ class MixedCommaCPipelineTests(unittest.TestCase):
                         self.assertNotEqual(result.returncode, 0)
                         self.assertFalse(target.exists())
                         continue
-                    self.assertEqual(result.returncode, 0, result.stderr)
                     stdin = bytes(range(count))
+                    if not guest_or_explicit_eof_refusal(
+                        self,
+                        result,
+                        target,
+                        expected_outputs=indexed_echo_oracles(
+                            tuple(range(1, count, 2)), (stdin,)
+                        ),
+                    ):
+                        continue
                     guest = self.run_guest(target, stdin)
                     self.assertEqual(guest.returncode, 0, guest.stderr)
                     self.assertEqual(guest.stdout, stdin[1::2])
@@ -189,7 +212,7 @@ class MixedCommaCPipelineTests(unittest.TestCase):
                 with self.subTest(index=index):
                     source = Path(folder) / f"invalid-{index}.c"
                     target = Path(folder) / f"invalid-{index}.malbolge"
-                    source.write_text(self.source(f"    {expression};\n"))
+                    _ = source.write_text(self.source(f"    {expression};\n"))
                     result = self.compile(source, target)
                     self.assertNotEqual(result.returncode, 0)
                     self.assertFalse(target.exists())
@@ -216,17 +239,16 @@ class MixedCommaCPipelineTests(unittest.TestCase):
         )
         with tempfile.TemporaryDirectory(dir=ROOT / ".temp") as folder:
             source = Path(folder) / "original.c"
-            source.write_text(self.source(MIXED))
+            _ = source.write_text(self.source(MIXED))
             original = self.frontend(source)
             for index, (node_id, path, value) in enumerate(changes):
                 with self.subTest(index=index):
                     forged = copy.deepcopy(original)
-                    nodes = forged["nodes"]
-                    assert isinstance(nodes, list)
+                    nodes = cast("list[dict[str, object]]", forged["nodes"])
                     node = next(node for node in nodes if node["id"] == node_id)
                     field = node
                     for key in path[:-1]:
-                        field = field[key]
+                        field = cast("dict[str, object]", field[key])
                     field[path[-1]] = value
                     target = Path(folder) / f"forged-{index}.malbolge"
                     result = subprocess.run(
@@ -250,4 +272,4 @@ class MixedCommaCPipelineTests(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    _ = unittest.main()
