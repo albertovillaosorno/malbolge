@@ -541,10 +541,3 @@ const fn validate_response_progress(
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "../../../../../tests/tiered/process_call_wire_request.rs"]
-mod request_shape_tests;
-#[cfg(test)]
-#[path = "../../../../../tests/tiered/process_call_wire_response.rs"]
-mod response_shape_tests;

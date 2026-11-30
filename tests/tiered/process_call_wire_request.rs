@@ -25,21 +25,19 @@
 // - Description:
 //   - Uses exact valid frames to isolate original request corruption.
 // - Usage:
-//   - Included by the native process-call wire module during unit tests.
+//   - Included by the tiered execution integration test harness.
 // - Defaults:
 //   - Capacities must agree with buffers and progress must be in bounds.
 //
 
 //! Regression cases for response operations over unadmitted original requests.
 
-use super::super::process_call::{
-    NativeProcessCallRequest, NativeProcessCallResponse, NativeProcessCallState,
-};
-use super::{
-    NativeExecutableMappingId, NativeProcessCallWireError,
-    decode_native_process_call_request, decode_native_process_call_response,
-    encode_native_process_call_request, encode_native_process_call_response,
-    native_process_call_request_byte_len,
+use crate::execution_native::{
+    NativeExecutableMappingId, NativeProcessCallRequest,
+    NativeProcessCallResponse, NativeProcessCallState,
+    NativeProcessCallWireError, decode_native_process_call_request,
+    decode_native_process_call_response, encode_native_process_call_request,
+    encode_native_process_call_response, native_process_call_request_byte_len,
     native_process_call_response_byte_limit,
 };
 

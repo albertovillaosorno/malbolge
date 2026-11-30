@@ -245,6 +245,10 @@ pub mod pair_retention_reclamation_retry;
 pub mod pair_retention_reclamation_transition;
 #[path = "../src/runtime/tiered-execution/composition/pair_retention_retry.rs"]
 pub mod pair_retention_reconciliation;
+#[path = "tiered/process_call_wire_request.rs"]
+mod process_call_wire_request;
+#[path = "tiered/process_call_wire_response.rs"]
+mod process_call_wire_response;
 #[path = "../src/runtime/tiered-execution/port-outbound/relative_wait.rs"]
 pub mod relative_wait;
 #[path = "../src/runtime/tiered-execution/composition/retry_control.rs"]

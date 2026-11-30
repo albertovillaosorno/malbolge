@@ -25,19 +25,17 @@
 // - Description:
 //   - Tests full frames and fixed headers with over-capacity cursors.
 // - Usage:
-//   - Included by the MBNPC1 codec test module.
+//   - Included by the tiered execution integration test harness.
 // - Defaults:
 //   - Exact-at-capacity progress remains admitted.
 //
 //! Early MBNPC1 response cursor admission against the original request.
 
-use super::super::process_call::{
-    NativeProcessCallRequest, NativeProcessCallResponse, NativeProcessCallState,
-};
-use super::{
+use crate::execution_native::{
     NATIVE_PROCESS_CALL_RESPONSE_FIXED_BYTES, NativeExecutableMappingId,
-    NativeProcessCallWireError, decode_native_process_call_response,
-    encode_native_process_call_response,
+    NativeProcessCallRequest, NativeProcessCallResponse,
+    NativeProcessCallState, NativeProcessCallWireError,
+    decode_native_process_call_response, encode_native_process_call_response,
 };
 
 #[test]
