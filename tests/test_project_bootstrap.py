@@ -45,6 +45,7 @@ import os
 from pathlib import Path
 import stat
 import subprocess as sp
+import sys
 import tarfile
 import tempfile
 import tomllib
@@ -669,12 +670,12 @@ def test_uv_manifest_rejects_foreign_leaf_link_receipt(
 ) -> None:
     """A false-like nonboolean host link result cannot admit the manifest."""
     manifest = _copy_uv_manifest(tmp_path)
-    original = getattr(Path, predicate)
+    original = cast("Callable[[Path], bool]", getattr(Path, predicate))
 
     def foreign_status(path: Path) -> bool:
         if path == manifest:
             return cast("bool", cast("object", 0))
-        return cast("bool", original(path))
+        return original(path)
 
     monkeypatch.setattr(Path, predicate, foreign_status)
     with pytest.raises(python_validation.ProvisionError, match="redirect"):
@@ -729,7 +730,7 @@ def test_uv_manifest_rejects_nonnative_read_bytes(
 ) -> None:
     """A matching-size stream proxy cannot replace native manifest bytes."""
     manifest = _copy_uv_manifest(tmp_path)
-    native = python_validation._open_owned_binary_stream
+    native = python_validation._open_owned_binary_stream  # pyright: ignore[reportPrivateUsage]
 
     @final
     class ProxyStream:
@@ -1061,7 +1062,7 @@ def test_uv_download_accepts_native_verified_archive(
         return Response()
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
-    assert python_validation._download_uv_archive(artifact) == payload
+    assert python_validation._download_uv_archive(artifact) == payload  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.parametrize("oversized", [False, True])
@@ -1098,9 +1099,9 @@ def test_uv_download_bounds_response_body_before_hashing(
         with pytest.raises(
             python_validation.ProvisionError, match="byte limit"
         ):
-            _ = python_validation._download_uv_archive(artifact)
+            _ = python_validation._download_uv_archive(artifact)  # pyright: ignore[reportPrivateUsage]
     else:
-        assert python_validation._download_uv_archive(artifact) == payload
+        assert python_validation._download_uv_archive(artifact) == payload  # pyright: ignore[reportPrivateUsage]
     assert requested == [bound + 1]
 
 
@@ -1141,7 +1142,7 @@ def test_uv_download_rejects_nonnative_archive_bytes(
 
     monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
     with pytest.raises(python_validation.ProvisionError, match="native bytes"):
-        _ = python_validation._download_uv_archive(artifact)
+        _ = python_validation._download_uv_archive(artifact)  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.mark.parametrize(
@@ -1199,7 +1200,7 @@ def test_uv_download_normalizes_host_faults_without_foreign_formatting(
         python_validation.ProvisionError,
         match="cannot download pinned uv artifact",
     ) as raised:
-        _ = python_validation._download_uv_archive(artifact)
+        _ = python_validation._download_uv_archive(artifact)  # pyright: ignore[reportPrivateUsage]
     assert raised.value.__cause__ is failure
     assert type(failure).__name__ in str(raised.value)
 
@@ -1239,10 +1240,10 @@ def test_uv_selected_executable_has_bounded_uncompressed_size(
         with pytest.raises(
             python_validation.ProvisionError, match="byte limit"
         ):
-            _ = python_validation._uv_member_bytes(content.getvalue(), artifact)
+            _ = python_validation._uv_member_bytes(content.getvalue(), artifact)  # pyright: ignore[reportPrivateUsage]
     else:
         assert (
-            python_validation._uv_member_bytes(content.getvalue(), artifact)
+            python_validation._uv_member_bytes(content.getvalue(), artifact)  # pyright: ignore[reportPrivateUsage]
             == payload
         )
 
@@ -1263,7 +1264,7 @@ def test_uv_tar_member_rejects_link_to_another_archive_file() -> None:
         python_validation.uv_artifact(LINUX_PLATFORM), member="uv"
     )
     with pytest.raises(python_validation.ProvisionError, match="not a file"):
-        _ = python_validation._uv_member_bytes(
+        _ = python_validation._uv_member_bytes(  # pyright: ignore[reportPrivateUsage]
             archive_bytes.getvalue(), artifact
         )
 
@@ -1277,7 +1278,7 @@ def test_uv_zip_member_rejects_directory_entry() -> None:
         python_validation.uv_artifact(WINDOWS_PLATFORM), member="uv/"
     )
     with pytest.raises(python_validation.ProvisionError, match="regular file"):
-        _ = python_validation._uv_member_bytes(
+        _ = python_validation._uv_member_bytes(  # pyright: ignore[reportPrivateUsage]
             archive_bytes.getvalue(), artifact
         )
 
@@ -1297,7 +1298,7 @@ def test_uv_member_extraction_does_not_format_host_errors(
         python_validation.ProvisionError,
         match="cannot extract pinned uv artifact: _UvHostError",
     ) as caught:
-        _ = python_validation._uv_member_bytes(b"fake-zip", artifact)
+        _ = python_validation._uv_member_bytes(b"fake-zip", artifact)  # pyright: ignore[reportPrivateUsage]
     assert caught.value.__cause__ is failure
 
 
@@ -1748,6 +1749,7 @@ def test_optional_project_tool_failure_does_not_format_foreign_exception(
     """A typed component failure retains native details without host hooks."""
 
     class NoHostFormatting:
+        @override
         def __str__(self) -> Never:
             raise AssertionError("host error formatter was invoked")
 
@@ -1787,7 +1789,7 @@ def test_optional_project_tool_failure_does_not_format_foreign_exception(
         with pytest.raises(
             project.InitializationError, match="pinned LLVM dev unavailable"
         ) as caught:
-            project.provision_llvm_development_if_requested(
+            _ = project.provision_llvm_development_if_requested(
                 tmp_path,
                 LINUX_PLATFORM,
                 requested=True,
@@ -1803,7 +1805,7 @@ def test_optional_project_tool_failure_does_not_format_foreign_exception(
         with pytest.raises(
             project.InitializationError, match="pinned CUDA unavailable"
         ) as caught:
-            project.provision_cuda_if_requested(
+            _ = project.provision_cuda_if_requested(
                 tmp_path,
                 LINUX_PLATFORM,
                 requested=True,
@@ -1822,7 +1824,7 @@ def test_native_exception_detail_ignores_foreign_attribute_hooks() -> None:
                 raise AssertionError(
                     "foreign exception args getter was invoked"
                 )
-            return super().__getattribute__(name)
+            return cast("object", super().__getattribute__(name))
 
         @override
         def __str__(self) -> Never:
@@ -1847,22 +1849,23 @@ def test_native_exception_detail_bypasses_hostile_metaclass_name_hook(
     """Fallback class names must not dispatch foreign metaclass getters."""
 
     class HostileErrorMeta(type):
+        @override
         def __getattribute__(cls, name: str) -> object:
             if name == "__name__":
                 raise AssertionError(
                     "foreign metaclass name getter was invoked"
                 )
-            return super().__getattribute__(name)
+            return cast("object", super().__getattribute__(name))
 
-    class HostFailure(OSError, metaclass=HostileErrorMeta):
+    class HostFailureError(OSError, metaclass=HostileErrorMeta):
         @override
         def __str__(self) -> Never:
             raise AssertionError("foreign host error formatter was invoked")
 
-    fault = HostFailure(*native_args)
+    fault = HostFailureError(*native_args)
     assert (
         project._native_exception_detail(fault)  # pyright: ignore[reportPrivateUsage]
-        == "HostFailure"
+        == "HostFailureError"
     )
 
 
@@ -1999,7 +2002,8 @@ def test_project_report_distinguishes_verified_and_skipped_python(
         assert python_line == f"python: ready ({layout.environment})"
     else:
         assert python_line == (
-            f"python: skipped (--skip-python; not verified) ({layout.environment})"
+            f"python: skipped (--skip-python; not verified) "
+            f"({layout.environment})"
         )
 
 
@@ -2069,7 +2073,7 @@ def test_bootstrap_cli_does_not_format_foreign_host_exception(
     monkeypatch.setattr(project, "initialize_project", failing_initialize)
     assert project.main(["--skip-python"]) == 1
     captured = capsys.readouterr()
-    assert captured.out == ""
+    assert not captured.out
     assert captured.err == "error: physical host filesystem failure\n"
 
 
@@ -2079,17 +2083,18 @@ def test_bootstrap_cli_ignores_hostile_exception_metaclass(
     """Opaque host faults produce a native class-name diagnostic."""
 
     class HostileErrorMeta(type):
+        @override
         def __getattribute__(cls, name: str) -> object:
             if name == "__name__":
                 raise AssertionError(
                     "foreign metaclass name getter was invoked"
                 )
-            return super().__getattribute__(name)
+            return cast("object", super().__getattribute__(name))
 
-    class HostFailure(OSError, metaclass=HostileErrorMeta):
+    class HostFailureError(OSError, metaclass=HostileErrorMeta):
         pass
 
-    fault = HostFailure({"opaque": True})
+    fault = HostFailureError({"opaque": True})
 
     def failing_initialize(**_kwargs: object) -> Never:
         raise fault
@@ -2097,8 +2102,8 @@ def test_bootstrap_cli_ignores_hostile_exception_metaclass(
     monkeypatch.setattr(project, "initialize_project", failing_initialize)
     assert project.main(["--skip-python"]) == 1
     captured = capsys.readouterr()
-    assert captured.out == ""
-    assert captured.err == "error: HostFailure\n"
+    assert not captured.out
+    assert captured.err == "error: HostFailureError\n"
 
 
 @pytest.mark.parametrize("receipt", [0, False, None, -1, 1_000_000])
@@ -2133,10 +2138,10 @@ def test_bootstrap_cli_requires_complete_native_stdout_receipt(
         isolated.setattr(project, "initialize_project", initialize)
         isolated.setattr(project, "render_report", render)
         isolated.setattr(
-            project.sys, "stdout", cast("TextIO", cast("object", Output()))
+            sys, "stdout", cast("TextIO", cast("object", Output()))
         )
         isolated.setattr(
-            project.sys, "stderr", cast("TextIO", cast("object", ErrorOutput()))
+            sys, "stderr", cast("TextIO", cast("object", ErrorOutput()))
         )
         status = project.main(["--skip-python"])
     assert status == 1
@@ -2176,14 +2181,17 @@ def test_bootstrap_cli_fails_on_report_delivery_host_fault(
     def initialize(**_kwargs: object) -> project.ProjectInitializationReport:
         return cast("project.ProjectInitializationReport", object())
 
+    def render(_report: project.ProjectInitializationReport) -> str:
+        return "ready\n"
+
     with monkeypatch.context() as isolated:
         isolated.setattr(project, "initialize_project", initialize)
-        isolated.setattr(project, "render_report", lambda _report: "ready\n")
+        isolated.setattr(project, "render_report", render)
         isolated.setattr(
-            project.sys, "stdout", cast("TextIO", cast("object", Output()))
+            sys, "stdout", cast("TextIO", cast("object", Output()))
         )
         isolated.setattr(
-            project.sys, "stderr", cast("TextIO", cast("object", ErrorOutput()))
+            sys, "stderr", cast("TextIO", cast("object", ErrorOutput()))
         )
         status = project.main(["--skip-python"])
     assert status == 1
@@ -2209,11 +2217,14 @@ def test_bootstrap_cli_flushes_complete_native_stdout_report(
     def initialize(**_kwargs: object) -> project.ProjectInitializationReport:
         return cast("project.ProjectInitializationReport", object())
 
+    def render(_report: project.ProjectInitializationReport) -> str:
+        return body
+
     with monkeypatch.context() as isolated:
         isolated.setattr(project, "initialize_project", initialize)
-        isolated.setattr(project, "render_report", lambda _report: body)
+        isolated.setattr(project, "render_report", render)
         isolated.setattr(
-            project.sys, "stdout", cast("TextIO", cast("object", Output()))
+            sys, "stdout", cast("TextIO", cast("object", Output()))
         )
         status = project.main(["--skip-python"])
     assert status == 0
@@ -2653,14 +2664,14 @@ def test_bootstrap_document_parser_does_not_format_host_fault(
             with pytest.raises(
                 project.InitializationError, match="cannot read host manifest"
             ) as caught:
-                project._json_document(  # pyright: ignore[reportPrivateUsage]
+                _ = project._json_document(  # pyright: ignore[reportPrivateUsage]
                     authority, "host manifest"
                 )
         else:
             with pytest.raises(
                 project.InitializationError, match="cannot read host manifest"
             ) as caught:
-                project._toml_document(  # pyright: ignore[reportPrivateUsage]
+                _ = project._toml_document(  # pyright: ignore[reportPrivateUsage]
                     authority, "host manifest"
                 )
     assert caught.value.__cause__ is fault
@@ -3181,7 +3192,9 @@ def test_cuda_manifest_rejects_noncanonical_toolkit_root(
 ) -> None:
     """The manifest toolkit root cannot alias the checkout or another path."""
     manifest = _write_cuda_manifest(tmp_path, LINUX_PLATFORM)
-    data = json.loads(manifest.read_text(encoding="utf-8"))
+    data = cast(
+        "dict[str, object]", json.loads(manifest.read_text(encoding="utf-8"))
+    )
     data["toolkit_root"] = toolkit_root
     _ = manifest.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(project.InitializationError, match="stay within"):
@@ -3204,8 +3217,11 @@ def test_cuda_index_rejects_noncanonical_nvrtc_path(
     """Indexed native library paths must be unambiguous across hosts."""
     _ = _write_cuda_manifest(tmp_path, LINUX_PLATFORM)
     index = _write_cuda_manifest_index(tmp_path)
-    data = json.loads(index.read_text(encoding="utf-8"))
-    data["platforms"][LINUX_PLATFORM]["nvrtc_library"] = library
+    data = cast(
+        "dict[str, object]", json.loads(index.read_text(encoding="utf-8"))
+    )
+    platforms = cast("dict[str, dict[str, object]]", data["platforms"])
+    platforms[LINUX_PLATFORM]["nvrtc_library"] = library
     _ = index.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(project.InitializationError, match="stay within"):
         _ = project.cuda_toolchain_nvrtc_relative_path(tmp_path, LINUX_PLATFORM)
@@ -3273,7 +3289,10 @@ def test_cuda_paths_reject_windows_reserved_components(
     """CUDA authority paths retain the same meaning on POSIX and Windows."""
     if field == "toolkit_root":
         manifest = _write_cuda_manifest(tmp_path, LINUX_PLATFORM)
-        data = json.loads(manifest.read_text(encoding="utf-8"))
+        data = cast(
+            "dict[str, object]",
+            json.loads(manifest.read_text(encoding="utf-8")),
+        )
         data["toolkit_root"] = selected_path
         _ = manifest.write_text(json.dumps(data), encoding="utf-8")
         with pytest.raises(project.InitializationError, match="stay within"):
@@ -3281,8 +3300,11 @@ def test_cuda_paths_reject_windows_reserved_components(
     else:
         _ = _write_cuda_manifest(tmp_path, LINUX_PLATFORM)
         index = _write_cuda_manifest_index(tmp_path)
-        data = json.loads(index.read_text(encoding="utf-8"))
-        data["platforms"][LINUX_PLATFORM]["nvrtc_library"] = selected_path
+        data = cast(
+            "dict[str, object]", json.loads(index.read_text(encoding="utf-8"))
+        )
+        platforms = cast("dict[str, dict[str, object]]", data["platforms"])
+        platforms[LINUX_PLATFORM]["nvrtc_library"] = selected_path
         _ = index.write_text(json.dumps(data), encoding="utf-8")
         with pytest.raises(project.InitializationError, match="stay within"):
             _ = project.cuda_toolchain_nvrtc_relative_path(
@@ -3297,8 +3319,11 @@ def test_cuda_index_rejects_windows_reserved_manifest_name(
     """Manifest selection rejects names that alias on Windows."""
     _ = _write_cuda_manifest(tmp_path, LINUX_PLATFORM)
     index = _write_cuda_manifest_index(tmp_path)
-    data = json.loads(index.read_text(encoding="utf-8"))
-    data["platforms"][LINUX_PLATFORM]["manifest"] = manifest_name
+    data = cast(
+        "dict[str, object]", json.loads(index.read_text(encoding="utf-8"))
+    )
+    platforms = cast("dict[str, dict[str, object]]", data["platforms"])
+    platforms[LINUX_PLATFORM]["manifest"] = manifest_name
     _ = index.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(
         project.InitializationError, match="one repository-local"
@@ -3671,7 +3696,7 @@ def _patch_rust_adapter_publisher(
     writer: Callable[[int, bytes], int] | None = None,
 ) -> None:
     """Inject one directory-bound publication without touching other writes."""
-    original = project._write_import_completion_marker_at_parent
+    original = project._write_import_completion_marker_at_parent  # pyright: ignore[reportPrivateUsage]
 
     def intercepted(
         path: Path,
@@ -3704,7 +3729,7 @@ def test_rust_adapter_marker_requires_complete_staging_write(
     """Do not report linker adapter success after an incomplete marker."""
     root, linker = _linux_adapter_writer_tree(tmp_path)
     marker = root / project.RUST_LINUX_ADAPTER_MARKER
-    if os.name == "posix":
+    if os.name == POSIX_NAME:
         original_write = os.write
 
         def incomplete_write(descriptor: int, data: bytes) -> int:
@@ -3745,7 +3770,7 @@ def test_rust_adapter_scripts_require_complete_character_writes(
     root, linker = _linux_adapter_writer_tree(tmp_path)
     target = root / "bin" / target_name
     marker = root / project.RUST_LINUX_ADAPTER_MARKER
-    if os.name == "posix":
+    if os.name == POSIX_NAME:
         original_write = os.write
 
         def incomplete_write(descriptor: int, data: bytes) -> int:
@@ -3774,7 +3799,7 @@ def test_rust_adapter_scripts_require_complete_character_writes(
         monkeypatch.setattr(Path, "write_text", incomplete_write_legacy)
     match = (
         "short or invalid byte count"
-        if os.name == "posix"
+        if os.name == POSIX_NAME
         else "short or invalid character count"
     )
     with pytest.raises(project.InitializationError, match=match):
@@ -3795,7 +3820,7 @@ def test_rust_adapter_script_rejects_complete_count_with_corrupt_bytes(
     root, linker = _linux_adapter_writer_tree(tmp_path)
     target = root / "bin" / target_name
     marker = root / project.RUST_LINUX_ADAPTER_MARKER
-    if os.name == "posix":
+    if os.name == POSIX_NAME:
         original_write = os.write
 
         def corrupt_write(descriptor: int, content: bytes) -> int:
@@ -3834,7 +3859,7 @@ def test_rust_adapter_marker_rejects_complete_count_with_corrupt_bytes(
     """A full reported byte count cannot certify a corrupt readiness marker."""
     root, linker = _linux_adapter_writer_tree(tmp_path)
     marker = root / project.RUST_LINUX_ADAPTER_MARKER
-    if os.name == "posix":
+    if os.name == POSIX_NAME:
         original_write = os.write
 
         def corrupt_write(descriptor: int, content: bytes) -> int:
@@ -3916,11 +3941,11 @@ def test_rust_adapter_writer_rejects_bin_parent_swap_before_script_write(
 
     def exchange() -> None:
         nonlocal swapped
-        bin_dir.rename(parked)
+        _ = bin_dir.rename(parked)
         if redirect == "symlink":
             bin_dir.symlink_to(foreign, target_is_directory=True)
         else:
-            foreign.rename(bin_dir)
+            _ = foreign.rename(bin_dir)
         swapped = True
 
     with monkeypatch.context() as isolated:
@@ -3953,11 +3978,11 @@ def test_rust_adapter_writer_rejects_root_swap_before_marker_write(
 
     def exchange() -> None:
         nonlocal swapped
-        root.rename(parked)
+        _ = root.rename(parked)
         if redirect == "symlink":
             root.symlink_to(foreign, target_is_directory=True)
         else:
-            foreign.rename(root)
+            _ = foreign.rename(root)
         swapped = True
 
     with monkeypatch.context() as isolated:
@@ -3994,7 +4019,7 @@ def test_rust_adapter_writer_pins_initial_parent_before_admission(
     _ = (injected / "cargo").write_bytes(RUST_CARGO_BYTES)
     expected = b"do not rewrite this cc"
     _ = (injected / "cc").write_bytes(expected)
-    original_admit = project._admit_rust_adapter_write_target
+    original_admit = project._admit_rust_adapter_write_target  # pyright: ignore[reportPrivateUsage]
     swapped = False
 
     def swap_during_admission(
@@ -4002,8 +4027,8 @@ def test_rust_adapter_writer_pins_initial_parent_before_admission(
     ) -> None:
         nonlocal swapped
         if path == bin_dir / "cc" and not swapped:
-            parent.rename(parked)
-            foreign.rename(parent)
+            _ = parent.rename(parked)
+            _ = foreign.rename(parent)
             swapped = True
         original_admit(path, allow_hardlink=allow_hardlink)
 
@@ -4397,8 +4422,8 @@ def test_rust_import_alias_creation_rejects_exchanged_bin_parent(
         if not swapped and (
             dst == "cargo.bin" or Path(dst) == bin_dir / "cargo.bin"
         ):
-            bin_dir.rename(parked)
-            foreign.rename(bin_dir)
+            _ = bin_dir.rename(parked)
+            _ = foreign.rename(bin_dir)
             swapped = True
         original_link(
             src,
@@ -4812,8 +4837,9 @@ def test_rustup_installed_channels_reject_foreign_inventory(
 ) -> None:
     """Non-native Rustup list receipts cannot authorize a channel query."""
 
+    @final
     class ForeignTuple(tuple[str, ...]):
-        pass
+        __slots__ = ()
 
     class ForeignStr(str):
         @override
@@ -4839,8 +4865,9 @@ def test_rustup_resolver_does_not_probe_foreign_installed_channels(
 ) -> None:
     """A forged installed-channel collection never reaches rustup `which`."""
 
+    @final
     class ForeignTuple(tuple[str, ...]):
-        pass
+        __slots__ = ()
 
     class ForeignStr(str):
         @override
@@ -5027,14 +5054,21 @@ def test_optional_host_executable_resolver_admits_native_path(
     resolved = tmp_path / "bin" / ("git" if probe == "git" else "rustup")
     resolved.parent.mkdir()
     resolved.touch()
-    monkeypatch.setattr(project, "which", lambda _name: str(resolved))
+
+    def lookup(_name: str) -> str:
+        return str(resolved)
+
+    monkeypatch.setattr(project, "which", lookup)
     if probe == "git":
-        monkeypatch.setattr(
-            project, "_run_git_version", lambda _tool: "git version 2.55.0"
-        )
-        monkeypatch.setattr(
-            project, "_run_git_exec_path", lambda _tool: tmp_path
-        )
+
+        def version(_tool: Path) -> str:
+            return f"git version {GIT_VERSION}"
+
+        def exec_path(_tool: Path) -> Path:
+            return tmp_path
+
+        monkeypatch.setattr(project, "_run_git_version", version)
+        monkeypatch.setattr(project, "_run_git_exec_path", exec_path)
         observation = project.observe_host_git(LINUX_PLATFORM)
         assert observation is not None
         assert observation.executable == resolved
@@ -5074,14 +5108,21 @@ def test_optional_host_executable_rejects_unstable_which_path(
     candidate = (
         f"bin/{name}" if bad_path == "relative" else str(tmp_path / f"{name}\n")
     )
-    monkeypatch.setattr(project, "which", lambda _name: candidate)
+
+    def lookup(_name: str) -> str:
+        return candidate
+
+    monkeypatch.setattr(project, "which", lookup)
     if probe == "git":
-        monkeypatch.setattr(
-            project, "_run_git_version", lambda _tool: "git version 2.55.0"
-        )
-        monkeypatch.setattr(
-            project, "_run_git_exec_path", lambda _tool: tmp_path
-        )
+
+        def version(_tool: Path) -> str:
+            return f"git version {GIT_VERSION}"
+
+        def exec_path(_tool: Path) -> Path:
+            return tmp_path
+
+        monkeypatch.setattr(project, "_run_git_version", version)
+        monkeypatch.setattr(project, "_run_git_exec_path", exec_path)
         assert project.observe_host_git(LINUX_PLATFORM) is None
     else:
         assert project.rustup_executable(LINUX_PLATFORM, home=tmp_path) is None
@@ -5101,7 +5142,11 @@ def test_optional_host_executable_resolver_requires_native_path(
         pass
 
     observed = ForeignStr("/usr/bin/git") if receipt == "subclass" else receipt
-    monkeypatch.setattr(project, "which", lambda _name: observed)
+
+    def lookup(_name: str) -> object:
+        return observed
+
+    monkeypatch.setattr(project, "which", lookup)
     if probe == "git":
         assert project.observe_host_git(LINUX_PLATFORM) is None
     else:
@@ -6305,6 +6350,29 @@ def test_portable_import_link_or_copy_rejects_forged_successful_link(
     assert source.read_bytes() == GIT_BYTES
 
 
+def _import_git_via_pathway(
+    source: Path,
+    target: Path,
+    pathway: str,
+    *,
+    close_descriptor: Callable[[int], None],
+) -> None:
+    if pathway == "portable":
+        _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
+            str(source), str(target)
+        )
+        return
+    parent_fd = os.open(
+        target.parent, os.O_RDONLY | cast("int", vars(os)["O_DIRECTORY"])
+    )
+    try:
+        project._copy_import_file_at_parent(  # pyright: ignore[reportPrivateUsage]
+            source, target, parent_fd
+        )
+    finally:
+        close_descriptor(parent_fd)
+
+
 @pytest.mark.skipif(os.name != POSIX_NAME, reason="requires native hardlinks")
 @pytest.mark.parametrize("pathway", ["portable", "posix"])
 def test_git_import_link_rejects_same_inode_mutation_with_restored_mtime(
@@ -6343,18 +6411,9 @@ def test_git_import_link_rejects_same_inode_mutation_with_restored_mtime(
     with monkeypatch.context() as isolated:
         isolated.setattr(os, "link", link_then_mutate)
         with pytest.raises(project.InitializationError, match=r"link|changed"):
-            if pathway == "portable":
-                _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
-                    str(source), str(target)
-                )
-            else:
-                parent_fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    project._copy_import_file_at_parent(  # pyright: ignore[reportPrivateUsage]
-                        source, target, parent_fd
-                    )
-                finally:
-                    os.close(parent_fd)
+            _import_git_via_pathway(
+                source, target, pathway, close_descriptor=os.close
+            )
     assert mutated
     assert source.read_bytes() == b"X" * len(GIT_BYTES)
 
@@ -6398,18 +6457,9 @@ def test_git_import_link_rejects_digest_close_rewrite(
         with pytest.raises(
             project.InitializationError, match=r"changed|digest|link"
         ):
-            if pathway == "portable":
-                _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
-                    str(source), str(target)
-                )
-            else:
-                parent_fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    project._copy_import_file_at_parent(  # pyright: ignore[reportPrivateUsage]
-                        source, target, parent_fd
-                    )
-                finally:
-                    native_close(parent_fd)
+            _import_git_via_pathway(
+                source, target, pathway, close_descriptor=native_close
+            )
     assert mutated
     assert source_closes == 2
     assert source.read_bytes() == b"X" * len(GIT_BYTES)
@@ -6428,7 +6478,7 @@ def test_git_import_copy_rejects_corrupted_complete_output(
     source = tmp_path / "host-git"
     _ = source.write_bytes(GIT_BYTES)
     target = tmp_path / "git.bin"
-    native_copy = project._write_import_file_payload
+    native_copy = project._write_import_file_payload  # pyright: ignore[reportPrivateUsage]
     corrupted = False
 
     def deny_link(*_args: object, **_kwargs: object) -> None:
@@ -6437,7 +6487,8 @@ def test_git_import_copy_rejects_corrupted_complete_output(
     def copy_then_corrupt(input_fd: int, output_fd: int) -> None:
         nonlocal corrupted
         native_copy(input_fd, output_fd)
-        _ = os.pwrite(output_fd, b"X" * len(GIT_BYTES), 0)
+        pwrite = cast("Callable[[int, bytes, int], int]", vars(os)["pwrite"])
+        _ = pwrite(output_fd, b"X" * len(GIT_BYTES), 0)
         corrupted = True
 
     with monkeypatch.context() as isolated:
@@ -6448,18 +6499,9 @@ def test_git_import_copy_rejects_corrupted_complete_output(
         with pytest.raises(
             project.InitializationError, match=r"changed|content|digest"
         ):
-            if pathway == "portable":
-                _ = project._link_or_copy(  # pyright: ignore[reportPrivateUsage]
-                    str(source), str(target)
-                )
-            else:
-                parent_fd = os.open(tmp_path, os.O_RDONLY | os.O_DIRECTORY)
-                try:
-                    project._copy_import_file_at_parent(  # pyright: ignore[reportPrivateUsage]
-                        source, target, parent_fd
-                    )
-                finally:
-                    os.close(parent_fd)
+            _import_git_via_pathway(
+                source, target, pathway, close_descriptor=os.close
+            )
     assert corrupted
     assert source.read_bytes() == GIT_BYTES
     assert target.read_bytes() == b"X" * len(GIT_BYTES)
@@ -6541,7 +6583,7 @@ def test_portable_import_fallback_rejects_foreign_named_destination(
     _ = outside.write_bytes(b"?" * len(GIT_BYTES))
     parked = tmp_path / "parked-output"
     native_open = Path.open
-    native_write = project._write_import_file_payload
+    native_write = project._write_import_file_payload  # pyright: ignore[reportPrivateUsage]
     injected = False
 
     def reject_hardlinks(_source: str, _destination: str) -> None:
@@ -6554,7 +6596,8 @@ def test_portable_import_fallback_rejects_foreign_named_destination(
         if path == destination and mode == "xb" and attack == "foreign-handle":
             injected = True
             return native_open(outside, "r+b")
-        return native_open(path, mode, *args, **kwargs)
+        forward_open = cast("Callable[..., BinaryIO]", native_open)
+        return forward_open(path, mode, *args, **kwargs)
 
     def replace_after_write(input_fd: int, output_fd: int) -> None:
         nonlocal injected
@@ -6601,7 +6644,7 @@ def test_native_toolchain_import_rejects_marker_drift_during_root_close(
         else project.RUST_IMPORT_MARKER
     )
     marker = destination / name
-    native_close = project._close_local_state_parent
+    native_close = project._close_local_state_parent  # pyright: ignore[reportPrivateUsage]
     mutated = False
 
     def change_marker_on_root_close(fd: int) -> None:
@@ -6618,11 +6661,11 @@ def test_native_toolchain_import_rejects_marker_drift_during_root_close(
             _ = marker.write_bytes(b"X" * marker.stat().st_size)
             mutated = True
 
+    helpers = tmp_path / "host-git-core"
     if component == "git":
         source = tmp_path / "host-git"
         _ = source.write_bytes(GIT_BYTES)
         source.chmod(0o700)
-        helpers = tmp_path / "host-git-core"
         helpers.mkdir()
     else:
         source = _make_rust_import_source(tmp_path)
@@ -6760,15 +6803,15 @@ def test_native_toolchain_import_rejects_same_marker_root_swap_after_close(
         )
         native_close(descriptor)
         if is_root:
-            destination.rename(parked)
-            foreign.rename(destination)
+            _ = destination.rename(parked)
+            _ = foreign.rename(destination)
             swapped = True
 
+    helpers = tmp_path / "host-git-core"
     if component == "git":
         source = tmp_path / "host-git"
         _ = source.write_bytes(GIT_BYTES)
         source.chmod(0o700)
-        helpers = tmp_path / "host-git-core"
         helpers.mkdir()
     else:
         source = _make_rust_import_source(tmp_path)
@@ -6997,7 +7040,7 @@ def test_import_marker_writer_rejects_post_parent_close_mutation(
     content = b"malbolge-git-import/v1\n"
     native_open = os.open
     native_close = os.close
-    parent_fd: int | None = None
+    parent_fds: list[int] = []
     mutated = False
 
     def record_parent_open(
@@ -7007,16 +7050,20 @@ def test_import_marker_writer_rejects_post_parent_close_mutation(
         *,
         dir_fd: int | None = None,
     ) -> int:
-        nonlocal parent_fd
         fd = native_open(path, flags, mode, dir_fd=dir_fd)
         if path == tmp_path:
-            parent_fd = fd
+            parent_fds.append(fd)
         return fd
 
     def change_marker_on_parent_close(fd: int) -> None:
         nonlocal mutated
         native_close(fd)
-        if fd == parent_fd and not mutated and marker.exists():
+        if (
+            parent_fds
+            and fd == parent_fds[-1]
+            and not mutated
+            and marker.exists()
+        ):
             _ = marker.write_bytes(b"X" * len(content))
             mutated = True
 
@@ -7029,7 +7076,7 @@ def test_import_marker_writer_rejects_post_parent_close_mutation(
             project._write_import_completion_marker(  # pyright: ignore[reportPrivateUsage]
                 marker, content.decode("ascii")
             )
-    assert parent_fd is not None
+    assert parent_fds
     assert mutated
     assert marker.read_bytes() == b"X" * len(content)
 
@@ -7204,11 +7251,7 @@ def test_import_marker_writer_never_creates_in_swapped_parent(
         dir_fd: int | None = None,
     ) -> int:
         nonlocal swapped, foreign_created
-        if (
-            not swapped
-            and (path == marker or path == marker.name)
-            and flags & os.O_CREAT
-        ):
+        if not swapped and path in {marker, marker.name} and flags & os.O_CREAT:
             _ = parent.rename(parked)
             if substitution == "symlink":
                 _ = parent.symlink_to(foreign, target_is_directory=True)
@@ -7287,7 +7330,7 @@ def test_import_marker_writer_preserves_original_fault_after_parent_close(
     marker = tmp_path / project.GIT_IMPORT_MARKER
     native_open = os.open
     native_close = os.close
-    parent_descriptor: int | None = None
+    parent_descriptors: list[int] = []
     close_fault = RuntimeError("parent descriptor close failed")
 
     def tracked_open(
@@ -7297,15 +7340,14 @@ def test_import_marker_writer_preserves_original_fault_after_parent_close(
         *,
         dir_fd: int | None = None,
     ) -> int:
-        nonlocal parent_descriptor
         descriptor = native_open(path, flags, mode, dir_fd=dir_fd)
         if path == tmp_path:
-            parent_descriptor = descriptor
+            parent_descriptors.append(descriptor)
         return descriptor
 
     def failing_close(descriptor: int) -> None:
         native_close(descriptor)
-        if descriptor == parent_descriptor:
+        if parent_descriptors and descriptor == parent_descriptors[-1]:
             raise close_fault
 
     with monkeypatch.context() as isolated:
@@ -7317,9 +7359,9 @@ def test_import_marker_writer_preserves_original_fault_after_parent_close(
             project._write_import_completion_marker(  # pyright: ignore[reportPrivateUsage]
                 marker, cast("str", cast("object", 42))
             )
-    assert parent_descriptor is not None
+    assert parent_descriptors
     with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
-        _ = os.fstat(parent_descriptor)
+        _ = os.fstat(parent_descriptors[-1])
     assert not marker.exists()
 
 
@@ -7331,7 +7373,7 @@ def test_import_marker_writer_types_parent_close_fault(
     marker = tmp_path / project.GIT_IMPORT_MARKER
     native_open = os.open
     native_close = os.close
-    parent_descriptor: int | None = None
+    parent_descriptors: list[int] = []
     fault = RuntimeError("host marker parent close failure")
 
     def tracked_open(
@@ -7341,15 +7383,14 @@ def test_import_marker_writer_types_parent_close_fault(
         *,
         dir_fd: int | None = None,
     ) -> int:
-        nonlocal parent_descriptor
         descriptor = native_open(path, flags, mode, dir_fd=dir_fd)
         if path == tmp_path:
-            parent_descriptor = descriptor
+            parent_descriptors.append(descriptor)
         return descriptor
 
     def failing_close(descriptor: int) -> None:
         native_close(descriptor)
-        if descriptor == parent_descriptor:
+        if parent_descriptors and descriptor == parent_descriptors[-1]:
             raise fault
 
     with monkeypatch.context() as isolated:
@@ -7363,9 +7404,9 @@ def test_import_marker_writer_types_parent_close_fault(
                 marker, "malbolge-git-import/v1\n"
             )
     assert caught.value.__cause__ is fault
-    assert parent_descriptor is not None
+    assert parent_descriptors
     with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
-        _ = os.fstat(parent_descriptor)
+        _ = os.fstat(parent_descriptors[-1])
     assert marker.read_bytes() == GIT_MARKER_BYTES
 
 
@@ -7391,7 +7432,7 @@ def test_import_marker_writer_rejects_nonempty_created_descriptor_before_write(
         dir_fd: int | None = None,
     ) -> int:
         nonlocal injected
-        if path in (marker, marker.name) and flags & os.O_CREAT:
+        if path in {marker, marker.name} and flags & os.O_CREAT:
             injected = True
             _ = marker.write_bytes(original)
             if dir_fd is not None:
@@ -7565,7 +7606,7 @@ def test_import_marker_writer_rejects_forged_open_file_status(
         dir_fd: int | None = None,
     ) -> int:
         descriptor = real_open(path, flags, mode, dir_fd=dir_fd)
-        if path in (marker, marker.name):
+        if path in {marker, marker.name}:
             opened.append(descriptor)
         return descriptor
 
@@ -7607,7 +7648,7 @@ def test_import_marker_writer_close_fault_invalidates_marker(
     ) -> int:
         nonlocal marker_descriptor
         descriptor = native_open(path, flags, mode, dir_fd=dir_fd)
-        if path in (marker, marker.name) and flags & os.O_CREAT:
+        if path in {marker, marker.name} and flags & os.O_CREAT:
             marker_descriptor = descriptor
         return descriptor
 
@@ -7753,6 +7794,7 @@ def test_local_directory_initialization_types_host_fault(
     def fault_mkdir(
         path: Path,
         mode: int = 0o777,
+        *,
         parents: bool = False,
         exist_ok: bool = False,
     ) -> None:
@@ -7784,7 +7826,7 @@ def test_local_directory_initialization_types_host_fault(
         with pytest.raises(
             project.InitializationError, match="local state directory"
         ) as caught:
-            project.initialize_local_directories(tmp_path)
+            _ = project.initialize_local_directories(tmp_path)
     assert triggered
     assert caught.value.__cause__ is fault
     assert not target.exists()
@@ -7792,7 +7834,7 @@ def test_local_directory_initialization_types_host_fault(
 
 @pytest.mark.skipif(os.name != "posix", reason="requires directory descriptors")
 @pytest.mark.parametrize("replacement", ["symlink", "physical"])
-def test_local_directory_initialization_does_not_create_in_swapped_cargo_home_parent(
+def test_local_directories_do_not_create_in_swapped_cargo_home_parent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, replacement: str
 ) -> None:
     """A parent substituted during mkdir must not receive a Cargo home."""
@@ -7812,7 +7854,7 @@ def test_local_directory_initialization_does_not_create_in_swapped_cargo_home_pa
         dir_fd: int | None = None,
     ) -> None:
         nonlocal swapped
-        if not swapped and (path == cargo_home or path == "cargo-home"):
+        if not swapped and path in {cargo_home, "cargo-home"}:
             _ = dependencies.rename(parked)
             if replacement == "symlink":
                 _ = dependencies.symlink_to(external, target_is_directory=True)
@@ -7838,7 +7880,7 @@ def test_local_directory_initialization_does_not_create_in_swapped_cargo_home_pa
 
 
 @pytest.mark.skipif(os.name != "posix", reason="requires directory descriptors")
-def test_local_directory_initialization_rejects_swap_before_cargo_home_parent_open(
+def test_local_directories_reject_swap_before_cargo_home_parent_open(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Nested creation must use the directory first admitted by bootstrap."""
@@ -7924,7 +7966,7 @@ def test_local_state_parent_cleanup_preserves_admission_error_on_close_fault(
     native_open = os.open
     native_close = os.close
     native_lstat = Path.lstat
-    root_descriptor: int | None = None
+    root_descriptors: list[int] = []
     closed = False
 
     class ForeignRuntimeError(RuntimeError):
@@ -7941,21 +7983,20 @@ def test_local_state_parent_cleanup_preserves_admission_error_on_close_fault(
         *,
         dir_fd: int | None = None,
     ) -> int:
-        nonlocal root_descriptor
         descriptor = native_open(path, flags, mode, dir_fd=dir_fd)
         if path == tmp_path:
-            root_descriptor = descriptor
+            root_descriptors.append(descriptor)
         return descriptor
 
     def replaced_root_status(path: Path) -> os.stat_result:
-        if path == tmp_path and root_descriptor is not None:
+        if path == tmp_path and root_descriptors:
             return native_lstat(alternate)
         return native_lstat(path)
 
     def fail_cleanup_close(descriptor: int) -> None:
         nonlocal closed
         native_close(descriptor)
-        if descriptor == root_descriptor:
+        if root_descriptors and descriptor == root_descriptors[-1]:
             closed = True
             raise fault
 
@@ -7968,9 +8009,9 @@ def test_local_state_parent_cleanup_preserves_admission_error_on_close_fault(
         ):
             _ = project.initialize_local_directories(tmp_path)
     assert closed
-    assert root_descriptor is not None
+    assert root_descriptors
     with pytest.raises(OSError, check=lambda error: error.errno == errno.EBADF):
-        _ = os.fstat(root_descriptor)
+        _ = os.fstat(root_descriptors[-1])
 
 
 def test_local_directory_initialization_is_idempotent(tmp_path: Path) -> None:
@@ -8712,14 +8753,18 @@ def test_python_bootstrap_rejects_foreign_command_receipts(
             "foreign-argv": ForeignArgv(args),
             "foreign-token": [ForeignArg(args[0]), *args[1:]],
         }.get(receipt, args)
-        exit_code = cast("int", False) if receipt == "boolean-exit" else 0
+        boolean_exit: object = False
+        exit_code = (
+            cast("int", boolean_exit) if receipt == "boolean-exit" else 0
+        )
         stdout = (
             cast("str", cast("object", b"uv 0.12.20"))
             if receipt == "binary-stdout"
             else "uv 0.12.20\n"
         )
+        foreign_stderr: object = True
         stderr = (
-            cast("str", cast("object", True))
+            cast("str", cast("object", foreign_stderr))
             if receipt == "foreign-stderr"
             else ""
         )
@@ -8975,7 +9020,8 @@ def test_optional_host_probes_reject_forged_process_evidence(
         if mutation == "mutated-argv":
             args[0] = "foreign-tool"
         argv = ["foreign-tool", *args[1:]] if mutation == "wrong-argv" else args
-        status = cast("int", False) if mutation == "false-status" else 0
+        false_status: object = False
+        status = cast("int", false_status) if mutation == "false-status" else 0
         stdout = (
             cast("str", cast("object", version_output.encode("utf-8")))
             if mutation == "binary-output"
@@ -9127,7 +9173,7 @@ def test_optional_host_tool_paths_require_native_status_receipts(
     )
     fake: object = ForeignBool() if receipt == "foreign-bool" else receipt
     method = "is_dir" if probe == "git-helper" else "is_file"
-    original = getattr(Path, method)
+    original = cast("Callable[[Path], bool]", getattr(Path, method))
 
     def fake_status(self: Path) -> object:
         return fake if self == candidate else original(self)
@@ -9166,7 +9212,7 @@ def test_optional_host_tool_paths_treat_native_stat_failures_as_missing(
         "git-core" if probe == "git-helper" else "bin/cargo"
     )
     method = "is_dir" if probe == "git-helper" else "is_file"
-    original = getattr(Path, method)
+    original = cast("Callable[[Path], bool]", getattr(Path, method))
     fault = fault_type("bad host path receipt")
 
     def fail_status(self: Path) -> object:
@@ -9276,13 +9322,18 @@ def test_jig_observation_rejects_foreign_path_receipts(
 
 
 @pytest.mark.parametrize(
-    "path_text", ["bin/jig", "../jig", "/tmp/jig\n", "/tmp/jig\t"]
+    "path_text",
+    ["bin/jig", "../jig", "/absolute/jig\n", "/absolute/jig\t"],
 )
 def test_jig_observation_rejects_unstable_launcher_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path_text: str
 ) -> None:
     """Jig readiness must not trust relative or nonprintable PATH outputs."""
-    monkeypatch.setattr(project, "which", lambda _name: path_text)
+
+    def lookup(_name: str) -> str:
+        return path_text
+
+    monkeypatch.setattr(project, "which", lookup)
     status = project.inspect_jig(tmp_path, LINUX_PLATFORM)
     assert status.state is project.ComponentState.MISSING
     assert status.path is None
@@ -9889,8 +9940,7 @@ def test_rust_import_alias_rejects_replaced_root_before_alias_open(
         tools: tuple[str, ...],
         *,
         windows: bool,
-        expected_bin_identity: tuple[int, int] | None = None,
-        require_absent: bool = False,
+        policy: object,
     ) -> tuple[Path, ...]:
         nonlocal swapped
         if not swapped:
@@ -9904,8 +9954,7 @@ def test_rust_import_alias_rejects_replaced_root_before_alias_open(
             root,
             tools,
             windows=windows,
-            expected_bin_identity=expected_bin_identity,
-            require_absent=require_absent,
+            policy=policy,
         )
 
     with monkeypatch.context() as isolated:
@@ -9938,8 +9987,12 @@ def test_import_tree_copy_rejects_suppressed_source_iterator_failure(
     source.mkdir()
     destination.mkdir()
     _ = (source / "first.txt").write_bytes(b"source-data")
-    source_fd = os.open(source, os.O_RDONLY | os.O_DIRECTORY)
-    destination_fd = os.open(destination, os.O_RDONLY | os.O_DIRECTORY)
+    source_fd = os.open(
+        source, os.O_RDONLY | cast("int", vars(os)["O_DIRECTORY"])
+    )
+    destination_fd = os.open(
+        destination, os.O_RDONLY | cast("int", vars(os)["O_DIRECTORY"])
+    )
     native_scandir = os.scandir
     injected = False
     try:
@@ -9997,7 +10050,7 @@ def test_bootstrap_authority_rejects_suppressed_stream_failure(
 
     class SuppressingStream:
         def __init__(self, stream: BinaryIO) -> None:
-            self.stream = stream
+            self.stream: BinaryIO = stream
 
         def __enter__(self) -> Self:
             return self
@@ -10046,7 +10099,7 @@ def test_portable_import_copy_rejects_suppressed_transfer_failure(
 
     class SuppressingStream:
         def __init__(self, stream: BinaryIO) -> None:
-            self.stream = stream
+            self.stream: BinaryIO = stream
 
         def __enter__(self) -> BinaryIO:
             return self.stream
@@ -10060,11 +10113,11 @@ def test_portable_import_copy_rejects_suppressed_transfer_failure(
     ) -> BinaryIO:
         stream = cast("BinaryIO", native_open(path, mode, *args, **kwargs))  # pyright: ignore[reportCallIssue, reportArgumentType]
         if (
-            path == source and mode == "rb" and suppress in ("source", "both")
+            path == source and mode == "rb" and suppress in {"source", "both"}
         ) or (
             path == target
             and mode == "xb"
-            and suppress in ("destination", "both")
+            and suppress in {"destination", "both"}
         ):
             return cast("BinaryIO", cast("object", SuppressingStream(stream)))
         return stream

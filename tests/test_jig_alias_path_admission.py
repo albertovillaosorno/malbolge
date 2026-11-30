@@ -75,6 +75,7 @@ class ForeignStatus:
     """A foreign object can mimic a native filesystem stat receipt."""
 
     def __init__(self, observed: os.stat_result) -> None:
+        """Mirror the public fields without becoming a native stat result."""
         self.st_mode: int = observed.st_mode
         self.st_nlink: int = observed.st_nlink
         self.st_dev: int = observed.st_dev
@@ -211,8 +212,8 @@ def test_jig_alias_swap_with_forged_stage_status_preserves_target(
     stage_statuses: list[os.stat_result] = []
     swapped = False
 
-    def capture_mkstemp(*, prefix: str, dir: Path) -> tuple[int, str]:
-        descriptor, pathname = native_mkstemp(prefix=prefix, dir=dir)
+    def capture_mkstemp(*, prefix: str, **options: Path) -> tuple[int, str]:
+        descriptor, pathname = native_mkstemp(prefix=prefix, **options)
         stages.append(Path(pathname))
         stage_statuses.append(native_lstat(stages[0]))
         return descriptor, pathname
@@ -263,7 +264,7 @@ def test_jig_alias_temporary_rejects_foreign_status_receipt(
 
     def forged_fstat(fd: int) -> os.stat_result:
         observed = native_fstat(fd)
-        if fd == descriptor and receipt in ("descriptor", "both"):
+        if fd == descriptor and receipt in {"descriptor", "both"}:
             return cast(
                 "os.stat_result", cast("object", ForeignStatus(observed))
             )
@@ -271,7 +272,7 @@ def test_jig_alias_temporary_rejects_foreign_status_receipt(
 
     def forged_lstat(path: Path) -> os.stat_result:
         observed = native_lstat(path)
-        if path == temporary and receipt in ("path", "both"):
+        if path == temporary and receipt in {"path", "both"}:
             return cast(
                 "os.stat_result", cast("object", ForeignStatus(observed))
             )
@@ -339,9 +340,9 @@ def test_jig_alias_types_temporary_creation_fault(
     target = alias_root / "ruff.bin"
     fault = _UnprintableAliasCreationError("unprintable mkstemp fault")
 
-    def fail_mkstemp(*, prefix: str, dir: Path) -> tuple[int, str]:
+    def fail_mkstemp(*, prefix: str, **options: Path) -> tuple[int, str]:
         assert prefix == ".ruff.bin."
-        assert dir == alias_root
+        assert options == {"dir": alias_root}
         raise fault
 
     monkeypatch.setattr(tempfile, "mkstemp", fail_mkstemp)
@@ -371,9 +372,9 @@ def test_jig_alias_rejects_nonnative_temporary_handle_without_closing_it(
     closed: list[object] = []
     native_close = os.close
 
-    def forged_mkstemp(*, prefix: str, dir: Path) -> tuple[int, str]:
+    def forged_mkstemp(*, prefix: str, **options: Path) -> tuple[int, str]:
         assert prefix == ".ruff.bin."
-        assert dir == alias_root
+        assert options == {"dir": alias_root}
         return cast("int", foreign_descriptor), str(temporary)
 
     def watch_close(descriptor: int) -> None:
@@ -413,7 +414,7 @@ def test_jig_alias_rejects_nonnative_payload_before_staging(
     alias_root.mkdir()
     target = alias_root / "ruff.bin"
 
-    def forbidden_mkstemp(*, prefix: str, dir: Path) -> tuple[int, str]:
+    def forbidden_mkstemp(**_options: object) -> tuple[int, str]:
         raise AssertionError("invalid alias payload reached stage creation")
 
     monkeypatch.setattr(tempfile, "mkstemp", forbidden_mkstemp)
@@ -432,7 +433,7 @@ def test_jig_alias_rejects_oversized_payload_before_staging(
     alias_root.mkdir()
     target = alias_root / "ruff.bin"
 
-    def forbidden_mkstemp(*, prefix: str, dir: Path) -> tuple[int, str]:
+    def forbidden_mkstemp(**_options: object) -> tuple[int, str]:
         raise AssertionError("oversized alias payload reached stage creation")
 
     monkeypatch.setattr(
