@@ -24,7 +24,9 @@
 // - Summary:
 //   - Getchar discarded results preserve i32, while direct output refuses EOF.
 
-use super::super::typed::{Instruction, TypeDef, canonical_module};
+use super::super::typed::{
+    CastOp, Instruction, TypeDef, TypeId, ValueId, canonical_module,
+};
 use super::super::{
     Artifact, FrontendGuestMode, FrontendJsonError,
     canonical_guest_typed_ir_with_source, source_byte_echo as echo,
@@ -173,20 +175,62 @@ fn signed_getchar_source_rejects_stale_or_forged_frontend_evidence()
 }
 
 #[test]
-fn standalone_put_get_refuses_without_signed_eof_to_byte_conversion() {
-    for source in [None, Some(DIRECT_OUTPUT_SOURCE)] {
-        assert_eq!(
-            canonical_guest_typed_ir_with_source(DIRECT_OUTPUT_JSON, source),
-            Err(FrontendJsonError::Unsupported)
-        );
-    }
+fn standalone_put_get_requires_source_and_signed_conversion()
+-> Result<(), String> {
+    require(
+        canonical_guest_typed_ir_with_source(DIRECT_OUTPUT_JSON, None)
+            == Err(FrontendJsonError::Unsupported),
+        "source-less direct signed output admitted",
+    )?;
+    let (canonical, mode) = canonical_guest_typed_ir_with_source(
+        DIRECT_OUTPUT_JSON,
+        Some(DIRECT_OUTPUT_SOURCE),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    require(
+        mode == FrontendGuestMode::SignedSingleEcho,
+        "signed conversion mode missing",
+    )?;
+    let module =
+        canonical_module(&canonical).map_err(|error| format!("{error:?}"))?;
+    let [function] = module.functions() else {
+        return Err("missing function".to_owned());
+    };
+    let [block] = function.blocks() else {
+        return Err("missing block".to_owned());
+    };
+    let [read, cast, output] = block.instructions() else {
+        return Err("missing effects".to_owned());
+    };
+    require(
+        matches!(read.instruction(), Instruction::Getchar { result, type_id }
+        if *result == ValueId::new(0) && *type_id == TypeId::new(0)),
+        "wrong signed read",
+    )?;
+    require(
+        matches!(cast.instruction(), Instruction::Cast {
+            operation: CastOp::Truncate, result, type_id, value,
+        } if *result == ValueId::new(1)
+            && *type_id == TypeId::new(2) && *value == ValueId::new(0)),
+        "wrong signed conversion",
+    )?;
+    require(
+        matches!(output.instruction(), Instruction::ByteOutput { value }
+            if *value == ValueId::new(1)),
+        "wrong output SSA value",
+    )
 }
 
 #[test]
-fn signed_direct_eof_output_in_every_loop_kind_requires_its_own_conversion()
+fn signed_direct_eof_output_in_control_requires_its_own_conversion()
 -> Result<(), String> {
     // Synthetic topology is only a refusal control, not source proof.
-    for kind in ["for-statement", "while-statement", "do-statement"] {
+    for kind in [
+        "for-statement",
+        "while-statement",
+        "do-statement",
+        "if-statement",
+    ] {
         let mut value = parse(DIRECT_OUTPUT_JSON)?;
         let nodes = ast_nodes(&mut value)?;
         let output = nodes
@@ -201,7 +245,7 @@ fn signed_direct_eof_output_in_every_loop_kind_requires_its_own_conversion()
         nodes.insert(2, wrapper);
         let encoded = encode(&value)?;
         require(
-            direct_loop_refusal(&encoded),
+            direct_signed_output_refusal(&encoded),
             &format!("signed getchar escaped {kind} EOF guard"),
         )?;
         require(
@@ -209,12 +253,12 @@ fn signed_direct_eof_output_in_every_loop_kind_requires_its_own_conversion()
                 &encoded,
                 Some(DIRECT_OUTPUT_SOURCE),
             ) == Err(FrontendJsonError::Unsupported),
-            "synthetic loop admitted",
+            "synthetic control admitted",
         )?;
     }
     require(
-        !direct_loop_refusal(DIRECT_OUTPUT_JSON),
-        "standalone output is not a loop",
+        direct_signed_output_refusal(DIRECT_OUTPUT_JSON),
+        "standalone signed output requires EOF conversion",
     )
 }
 
@@ -297,13 +341,13 @@ fn signed_loop_local_nested_in_an_inner_scope_stays_eof_sensitive()
     Ok(())
 }
 
-fn direct_loop_refusal(bytes: &[u8]) -> bool {
+fn direct_signed_output_refusal(bytes: &[u8]) -> bool {
     let Ok(artifact) = serde_json::from_slice::<Artifact>(bytes) else {
         return false;
     };
     let nodes = &artifact.nodes;
     let index = nodes.iter().map(|node| (node.id, node)).collect();
-    echo::is_unchecked_direct_loop_eof_echo(nodes, &index)
+    echo::is_unchecked_direct_signed_output(nodes, &index)
 }
 
 fn counter_loop_refusal(bytes: &[u8]) -> bool {
@@ -337,8 +381,10 @@ fn signed_eof_parent_walk_is_bounded_on_missing_and_cyclic_links()
     if echo::parent_ids(&index, body_id, 0).count() != 0 {
         return Err("zero depth produced a parent".to_owned());
     }
-    if echo::is_unchecked_direct_loop_eof_echo(&artifact.nodes, &index) {
-        return Err("a cyclic compound parent is not a loop".to_owned());
+    if !echo::is_unchecked_direct_signed_output(&artifact.nodes, &index) {
+        return Err(
+            "outer parent cycle hid the direct signed output".to_owned()
+        );
     }
     let [_, restored_body, ..] = artifact.nodes.as_mut_slice() else {
         return Err("direct-output fixture lost its body".to_owned());
@@ -350,6 +396,17 @@ fn signed_eof_parent_walk_is_bounded_on_missing_and_cyclic_links()
         echo::parent_ids(&restored_index, body_id, 16).collect();
     if parents != vec![body_id, function_id, 0] {
         return Err("missing root link did not terminate".to_owned());
+    }
+    let input = artifact
+        .nodes
+        .iter_mut()
+        .find(|node| node.reference.as_deref() == Some("external:getchar"))
+        .ok_or_else(|| "missing signed input".to_owned())?;
+    input.parent = input.id;
+    let cyclic_index =
+        artifact.nodes.iter().map(|node| (node.id, node)).collect();
+    if echo::is_unchecked_direct_signed_output(&artifact.nodes, &cyclic_index) {
+        return Err("input cycle fabricated an output ancestor".to_owned());
     }
     if !echo::refuses_unchecked_signed_eof(DIRECT_OUTPUT_JSON, None) {
         return Err("standalone signed output must still refuse".to_owned());

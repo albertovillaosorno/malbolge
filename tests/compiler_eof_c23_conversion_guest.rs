@@ -29,7 +29,7 @@
 pub mod layout;
 
 use std::fmt::Debug;
-use std::iter::once;
+use std::iter::{once, repeat_n};
 
 use malbolge::{
     ProfileMachine, ProfileRegisters, RunOutcome, Termination, TraceInput,
@@ -41,6 +41,35 @@ const FIRST_ADDRESS: u32 = 283;
 const SECOND_ADDRESS: u32 = 284;
 const INITIAL_FIRST: u32 = 7_174_404;
 const INITIAL_SECOND: u32 = 121;
+
+type DoubleSignedExpectedReads = Vec<(u32, TraceInput)>;
+
+type FreshPairCase<'schedule> = (&'schedule [usize], &'schedule [usize], usize);
+type FreshPairOperand = (u32, u8, u32);
+type FreshPairSchedule<'schedule> = (&'schedule [usize], &'schedule [usize]);
+type SavedSignedIo<'trace> = (&'trace [(u32, TraceInput)], &'trace [(u32, u8)]);
+type SavedSignedSchedule<'schedule> = (&'schedule [u8], usize);
+
+#[derive(Default, Debug, Eq, PartialEq)]
+struct FreshPairEffects {
+    operands: Vec<FreshPairOperand>,
+    outputs: Vec<u8>,
+    reads: Vec<TraceInput>,
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum RetainedIo {
+    Read(TraceInput),
+    Write(u8),
+}
+
+#[derive(Debug, Default, Eq, PartialEq)]
+struct RetainedTrace {
+    io: Vec<RetainedIo>,
+    operands: Vec<FreshPairOperand>,
+}
+
+type RetainedOracle = (RetainedTrace, Vec<[u32; 2]>);
 
 // The signed C23 converter reaches M95/M96 at C79/C80, but C81 halts.
 // This fixed-prefix search probes only the still-virgin late source cells.
@@ -2258,4 +2287,1177 @@ fn verify_c38_save(
     require_equal(&vm.memory_word(97), &(Ok(saved)))?;
     require_equal(&vm.input_consumed(), &1)?;
     Ok(saved)
+}
+
+// This independent fixture covers the relocated M125/M126 geometry, not
+// a modification of the old two-input route. The source consumes precisely
+// one byte (or EOF) before all outputs, with no host-side input projection.
+fn verify_single_read_case(
+    loaded: &ProfileMachine,
+    outputs: usize,
+    input: Vec<u8>,
+) -> Result<(), String> {
+    let profile = current_profile();
+    let first = input.first().copied();
+    let raw = first.map_or_else(|| profile.eof_word(), u32::from);
+    let intermediate = scalar_crazy(7_138_732, raw);
+    let converted = scalar_crazy(121, intermediate);
+    let expected = first.unwrap_or(255);
+    let mut vm = ProfileMachine::from_state(
+        profile,
+        loaded.memory().to_vec(),
+        input,
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let steps = 64usize.saturating_add(outputs);
+    let mut trace = Vec::new();
+    require_equal(
+        &vm.run_traced(steps, &mut |step| trace.push(*step))
+            .map_err(|error| error.to_string())?,
+        &RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps,
+        },
+    )?;
+    let reads: Vec<_> = trace
+        .iter()
+        .filter_map(|step| {
+            step.input
+                .map(|value| (step.before.registers.code_pointer, value))
+        })
+        .collect();
+    require_equal(&reads, &[(
+        56,
+        first.map_or(TraceInput::EndOfInput, TraceInput::Byte),
+    )])?;
+    require_equal(&vm.input_consumed(), &usize::from(first.is_some()))?;
+    require_equal(&vm.output(), &vec![expected; outputs])?;
+    require_equal(&vm.memory_word(125), &Ok(intermediate))?;
+    require_equal(&vm.memory_word(126), &Ok(converted))?;
+    verify_single_read_operands(&trace, intermediate, converted)
+}
+
+fn verify_single_read_operands(
+    trace: &[malbolge::ProfileStepTrace],
+    intermediate: u32,
+    converted: u32,
+) -> Result<(), String> {
+    let mut rotated = INITIAL_FIRST;
+    for position in (11..56).step_by(5) {
+        let step = fixture_step(trace, position)?;
+        let after = independent_rotate(rotated);
+        require_equal(&step.decoded, &Some(b'*'))?;
+        require_equal(
+            &step
+                .memory_reads
+                .data
+                .map(|read| (read.address, read.value)),
+            &Some((125, rotated)),
+        )?;
+        require_equal(&step.after.registers.accumulator, &after)?;
+        rotated = after;
+    }
+    require_equal(&rotated, &7_138_732)?;
+    for (position, address, word, accumulator) in
+        [(61, 125, rotated, intermediate), (62, 126, 121, converted)]
+    {
+        let step = fixture_step(trace, position)?;
+        require_equal(&step.decoded, &Some(b'p'))?;
+        require_equal(
+            &step
+                .memory_reads
+                .data
+                .map(|read| (read.address, read.value)),
+            &Some((address, word)),
+        )?;
+        require_equal(&step.after.registers.accumulator, &accumulator)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn single_read_c23_conversion_exhausts_every_input_class() -> Result<(), String>
+{
+    let profile = current_profile();
+    let source = layout::build_c23_single_signed_echo_source(profile, 1)
+        .map_err(|error| format!("{error:?}"))?;
+    require_equal(&source.len(), &91)?;
+    require_equal(&source.get(89..), &Some(b"Iy".as_slice()))?;
+    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
+        .map_err(|error| error.to_string())?;
+    require_equal(&loaded.memory_word(125), &Ok(INITIAL_FIRST))?;
+    require_equal(&loaded.memory_word(126), &Ok(INITIAL_SECOND))?;
+    let mut count = 0usize;
+    for input in
+        once(vec![]).chain((u8::MIN..=u8::MAX).map(|byte| vec![byte, 0x5a]))
+    {
+        verify_single_read_case(&loaded, 1, input)?;
+        count = count.saturating_add(1);
+    }
+    require_equal(&count, &257)?;
+    for depth in [2, 16] {
+        let depth_source =
+            layout::build_c23_single_signed_echo_source(profile, depth)
+                .map_err(|error| format!("{error:?}"))?;
+        let depth_loaded =
+            ProfileMachine::from_source(profile, &depth_source, Vec::new())
+                .map_err(|error| error.to_string())?;
+        for input in [vec![], vec![0], vec![128, 1], vec![255]] {
+            verify_single_read_case(&depth_loaded, depth, input)?;
+        }
+    }
+    for invalid_count in [0, 17, usize::MAX] {
+        require_equal(
+            &layout::build_c23_single_signed_echo_source(
+                profile,
+                invalid_count,
+            ),
+            &Err(layout::C23OperandProbeSourceError::InvalidOutputCount {
+                count: invalid_count,
+            }),
+        )?;
+    }
+    require_equal(
+        &layout::build_c23_single_signed_echo_source(historical_profile(), 1),
+        &Err(layout::C23OperandProbeSourceError::UnsupportedProfile),
+    )
+}
+
+// A discarded read is a real VM input effect, even after input exhaustion.
+// Check the full address/value order independently of the layout verifier.
+fn verify_discarded_read_schedule_case(
+    loaded: &ProfileMachine,
+    (leading, outputs, trailing): (usize, usize, usize),
+    input: Vec<u8>,
+) -> Result<(), String> {
+    let profile = current_profile();
+    let selected = input.get(leading).copied();
+    let raw = selected.map_or_else(|| profile.eof_word(), u32::from);
+    let intermediate = scalar_crazy(7_138_732, raw);
+    let converted = scalar_crazy(121, intermediate);
+    let byte = selected.unwrap_or(255);
+    let steps = 64usize.saturating_add(outputs).saturating_add(trailing);
+    let first_suffix = 63u32.saturating_add(
+        u32::try_from(outputs).map_err(|error| error.to_string())?,
+    );
+    let halt = u32::try_from(steps.saturating_sub(1))
+        .map_err(|error| error.to_string())?;
+    let leading_u32 =
+        u32::try_from(leading).map_err(|error| error.to_string())?;
+    let expected_reads: Vec<_> = (0..leading_u32)
+        .chain(once(56))
+        .chain(first_suffix..halt)
+        .enumerate()
+        .map(|(ordinal, position)| {
+            (
+                position,
+                input
+                    .get(ordinal)
+                    .copied()
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+            )
+        })
+        .collect();
+    let consumed = input.len().min(expected_reads.len());
+    let mut vm = ProfileMachine::from_state(
+        profile,
+        loaded.memory().to_vec(),
+        input,
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut trace = Vec::new();
+    require_equal(
+        &vm.run_traced(steps, &mut |step| trace.push(*step))
+            .map_err(|error| error.to_string())?,
+        &RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps,
+        },
+    )?;
+    verify_discarded_read_trace(&trace, &expected_reads, first_suffix, byte)?;
+    require_equal(&vm.input_consumed(), &consumed)?;
+    require_equal(&vm.output(), &vec![byte; outputs])?;
+    require_equal(&vm.memory_word(125), &Ok(intermediate))?;
+    require_equal(&vm.memory_word(126), &Ok(converted))?;
+    verify_single_read_operands(&trace, intermediate, converted)
+}
+
+fn verify_discarded_read_trace(
+    trace: &[malbolge::ProfileStepTrace],
+    expected_reads: &[(u32, TraceInput)],
+    first_suffix: u32,
+    byte: u8,
+) -> Result<(), String> {
+    let reads: Vec<_> = trace
+        .iter()
+        .filter_map(|step| {
+            step.input
+                .map(|value| (step.before.registers.code_pointer, value))
+        })
+        .collect();
+    require_equal(&reads.as_slice(), &expected_reads)?;
+    let writes: Vec<_> = trace
+        .iter()
+        .filter_map(|step| {
+            step.output
+                .map(|value| (step.before.registers.code_pointer, value))
+        })
+        .collect();
+    let expected_writes: Vec<_> = (63..first_suffix)
+        .map(|position| (position, byte))
+        .collect();
+    require_equal(&writes, &expected_writes)
+}
+
+#[test]
+fn signed_conversion_preserves_discarded_read_schedule() -> Result<(), String> {
+    let profile = current_profile();
+    for schedule @ (leading, outputs, trailing) in
+        [(2usize, 3usize, 2usize), (10, 1, 5), (0, 1, 15), (0, 16, 0)]
+    {
+        let source = layout::build_c23_single_signed_echo_with_discards_source(
+            profile, leading, outputs, trailing,
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        require_equal(&source.len(), &91)?;
+        let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
+            .map_err(|error| error.to_string())?;
+        for input in [
+            vec![],
+            vec![0; leading],
+            vec![128; leading.saturating_add(1)],
+            (0..25u8).collect(),
+            vec![255; 25],
+        ] {
+            verify_discarded_read_schedule_case(&loaded, schedule, input)?;
+        }
+    }
+    for (leading, outputs, trailing) in [
+        (11, 1, 0),
+        (10, 1, 6),
+        (0, 16, 1),
+        (usize::MAX, 1, 0),
+        (0, 1, usize::MAX),
+    ] {
+        require_equal(
+            &layout::build_c23_single_signed_echo_with_discards_source(
+                profile, leading, outputs, trailing,
+            ),
+            &Err(layout::C23OperandProbeSourceError::InvalidDiscardedReads {
+                leading,
+                outputs,
+                trailing,
+            }),
+        )?;
+    }
+    Ok(())
+}
+
+fn double_signed_expected_reads(
+    (leading, between, trailing): (usize, usize, usize),
+    second: usize,
+    input: &[u8],
+) -> Result<DoubleSignedExpectedReads, String> {
+    let trailing_start = 250u32.saturating_add(
+        u32::try_from(second).map_err(|error| error.to_string())?,
+    );
+    let leading_end = 16u32.saturating_add(
+        u32::try_from(leading).map_err(|error| error.to_string())?,
+    );
+    let between_end = 233u32.saturating_add(
+        u32::try_from(between).map_err(|error| error.to_string())?,
+    );
+    let trailing_end = trailing_start.saturating_add(
+        u32::try_from(trailing).map_err(|error| error.to_string())?,
+    );
+    Ok((16..leading_end)
+        .chain([61])
+        .chain(233..between_end)
+        .chain([239])
+        .chain(trailing_start..trailing_end)
+        .enumerate()
+        .map(|(index, position)| {
+            (
+                position,
+                input
+                    .get(index)
+                    .copied()
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+            )
+        })
+        .collect())
+}
+
+// Independently replay both converted reads, including every byte class in
+// both positions. The two live operand pairs must end in their own results.
+fn verify_double_signed_echo_case(
+    loaded: &ProfileMachine,
+    (first, second): (usize, usize),
+    (leading, between, trailing): (usize, usize, usize),
+    input: Vec<u8>,
+) -> Result<(), String> {
+    let profile = current_profile();
+    let second_index = leading.saturating_add(between).saturating_add(1);
+    let bytes = [
+        input.get(leading).copied(),
+        input.get(second_index).copied(),
+    ];
+    let expected_reads = double_signed_expected_reads(
+        (leading, between, trailing),
+        second,
+        &input,
+    )?;
+    let expected: Vec<_> = bytes
+        .into_iter()
+        .zip([first, second])
+        .flat_map(|(byte, count)| repeat_n(byte.unwrap_or(255), count))
+        .collect();
+    let consumed = input.len().min(expected_reads.len());
+    let steps = 163usize.saturating_add(second).saturating_add(trailing);
+    let mut vm = ProfileMachine::from_state(
+        profile,
+        loaded.memory().to_vec(),
+        input,
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut reads = Vec::new();
+    let mut writes = Vec::new();
+    require_equal(
+        &vm.run_traced(steps, &mut |step| {
+            if let Some(value) = step.input {
+                reads.push((step.before.registers.code_pointer, value));
+            }
+            if let Some(value) = step.output {
+                writes.push(value);
+            }
+        })
+        .map_err(|error| error.to_string())?,
+        &RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps,
+        },
+    )?;
+    require_equal(&vm.input_consumed(), &consumed)?;
+    require_equal(&vm.output(), &expected)?;
+    require_equal(&writes, &expected)?;
+    require_equal(&reads, &expected_reads)?;
+    verify_double_signed_echo_operands(&vm, bytes)
+}
+
+fn verify_double_signed_echo_operands(
+    vm: &ProfileMachine,
+    bytes: [Option<u8>; 2],
+) -> Result<(), String> {
+    let profile = current_profile();
+    for (address, byte) in [7_174_485u32, 7_174_491].into_iter().zip(bytes) {
+        let raw = byte.map_or_else(|| profile.eof_word(), u32::from);
+        let intermediate = scalar_crazy(7_138_732, raw);
+        let converted = scalar_crazy(121, intermediate);
+        require_equal(&vm.memory_word(address), &Ok(intermediate))?;
+        require_equal(
+            &vm.memory_word(address.saturating_add(1)),
+            &Ok(converted),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn two_signed_c23_reads_preserve_every_byte_class() -> Result<(), String> {
+    let profile = current_profile();
+    let source = layout::build_c23_double_signed_echo_source(profile, 1, 1)
+        .map_err(|error| format!("{error:?}"))?;
+    require_equal(&source.len(), &467)?;
+    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
+        .map_err(|error| error.to_string())?;
+    for byte in u8::MIN..=u8::MAX {
+        verify_double_signed_echo_case(&loaded, (1, 1), (0, 0, 0), vec![
+            byte, !byte, 0x5a,
+        ])?;
+    }
+    for input in [vec![], vec![0], vec![255]] {
+        verify_double_signed_echo_case(&loaded, (1, 1), (0, 0, 0), input)?;
+    }
+    for (first, second) in [(2, 2), (3, 16)] {
+        let depth_source =
+            layout::build_c23_double_signed_echo_source(profile, first, second)
+                .map_err(|error| format!("{error:?}"))?;
+        let depth_loaded =
+            ProfileMachine::from_source(profile, &depth_source, Vec::new())
+                .map_err(|error| error.to_string())?;
+        for input in [vec![], vec![0], vec![255, 128, 0]] {
+            verify_double_signed_echo_case(
+                &depth_loaded,
+                (first, second),
+                (0, 0, 0),
+                input,
+            )?;
+        }
+    }
+    for (first, second, count) in [
+        (0, 1, 0),
+        (4, 1, 4),
+        (1, 0, 0),
+        (1, 17, 17),
+        (usize::MAX, 1, usize::MAX),
+    ] {
+        require_equal(
+            &layout::build_c23_double_signed_echo_source(
+                profile, first, second,
+            ),
+            &Err(layout::C23OperandProbeSourceError::InvalidOutputCount {
+                count,
+            }),
+        )?;
+    }
+    require_equal(
+        &layout::build_c23_double_signed_echo_source(
+            historical_profile(),
+            1,
+            1,
+        ),
+        &Err(layout::C23OperandProbeSourceError::UnsupportedProfile),
+    )
+}
+
+#[test]
+fn two_signed_c23_reads_preserve_bounded_discard_schedules()
+-> Result<(), String> {
+    let profile = current_profile();
+    for (leading, first, between, second, trailing) in [
+        (0, 1, 0, 1, 0),
+        (1, 2, 1, 2, 1),
+        (10, 3, 6, 16, 0),
+        (0, 1, 0, 1, 16),
+        (0, 3, 6, 5, 10),
+        (5, 2, 4, 3, 7),
+    ] {
+        let source = layout::build_c23_double_signed_echo_with_discards_source(
+            profile,
+            first,
+            second,
+            (leading, between, trailing),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        require_equal(&source.len(), &467)?;
+        let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
+            .map_err(|error| error.to_string())?;
+        for input in [
+            vec![],
+            vec![0],
+            vec![128, 255],
+            (0..40u8).collect(),
+            (216..=255u8).rev().collect(),
+            vec![128; 40],
+        ] {
+            verify_double_signed_echo_case(
+                &loaded,
+                (first, second),
+                (leading, between, trailing),
+                input,
+            )?;
+        }
+    }
+    for (leading, between, trailing) in [
+        (11, 0, 0),
+        (0, 7, 0),
+        (10, 6, 1),
+        (0, 0, 17),
+        (usize::MAX, 0, 0),
+        (0, 0, usize::MAX),
+    ] {
+        let invalid =
+            layout::C23OperandProbeSourceError::InvalidDoubleDiscardedReads {
+                between,
+                leading,
+                trailing,
+            };
+        require_equal(
+            &layout::build_c23_double_signed_echo_with_discards_source(
+                profile,
+                1,
+                1,
+                (leading, between, trailing),
+            ),
+            &Err(invalid),
+        )?;
+    }
+    Ok(())
+}
+
+fn fresh_pair_addresses(count: usize) -> impl Iterator<Item = u32> {
+    (7_174_485u32..).step_by(6).take(count)
+}
+
+fn expected_fresh_pair_effects(
+    outputs: &[usize],
+    discards: &[usize],
+    input: &[u8],
+) -> Result<FreshPairEffects, String> {
+    let profile = current_profile();
+    let mut expected = FreshPairEffects::default();
+    let mut values = input.iter().copied();
+    for ((count, skipped), address) in outputs
+        .iter()
+        .zip(discards)
+        .zip(fresh_pair_addresses(outputs.len()))
+    {
+        for _ in 0..*skipped {
+            expected.reads.push(
+                values
+                    .next()
+                    .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+            );
+        }
+        let byte = values.next();
+        expected
+            .reads
+            .push(byte.map_or(TraceInput::EndOfInput, TraceInput::Byte));
+        expected
+            .outputs
+            .extend(repeat_n(byte.unwrap_or(255), *count));
+        let mut word = INITIAL_FIRST;
+        for _ in 0usize..9 {
+            word = independent_rotate(word);
+            expected.operands.push((address, b'*', word));
+        }
+        let raw = byte.map_or_else(|| profile.eof_word(), u32::from);
+        let intermediate = scalar_crazy(word, raw);
+        expected.operands.extend([
+            (address, b'p', intermediate),
+            (
+                address.saturating_add(1),
+                b'p',
+                scalar_crazy(121, intermediate),
+            ),
+        ]);
+    }
+    for _ in 0..*discards.last().ok_or("missing trailing count")? {
+        expected.reads.push(
+            values
+                .next()
+                .map_or(TraceInput::EndOfInput, TraceInput::Byte),
+        );
+    }
+    Ok(expected)
+}
+
+fn record_fresh_pair_effects(
+    actual: &mut FreshPairEffects,
+    addresses: &[u32],
+    step: &malbolge::ProfileStepTrace,
+) {
+    if let Some(value) = step.input {
+        actual.reads.push(value);
+    }
+    if let Some(value) = step.output {
+        actual.outputs.push(value);
+    }
+    let address = step.before.registers.data_pointer;
+    if let Some(opcode @ (b'*' | b'p')) = step.decoded
+        && addresses.contains(&address)
+    {
+        actual.operands.push((
+            address,
+            opcode,
+            step.after.registers.accumulator,
+        ));
+    }
+}
+
+fn verify_fresh_pair_schedule(
+    (outputs, discards): FreshPairSchedule<'_>,
+    steps: usize,
+) -> Result<(), String> {
+    let profile = current_profile();
+    let source = layout::build_c23_signed_echo_clusters_source(
+        profile, outputs, discards,
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let loaded = ProfileMachine::from_source(profile, &source, vec![])
+        .map_err(|error| error.to_string())?;
+    let addresses: Vec<_> = fresh_pair_addresses(outputs.len())
+        .flat_map(|address| [address, address.saturating_add(1)])
+        .collect();
+    for address in fresh_pair_addresses(outputs.len()) {
+        require_equal(&loaded.memory_word(address), &Ok(INITIAL_FIRST))?;
+        require_equal(
+            &loaded.memory_word(address.saturating_add(1)),
+            &Ok(INITIAL_SECOND),
+        )?;
+    }
+    let count = discards
+        .iter()
+        .fold(outputs.len(), |sum, value| sum.saturating_add(*value));
+    let stream: Vec<_> = [0, 255, 128, 1, 127, 254, 42]
+        .into_iter()
+        .cycle()
+        .take(count.saturating_add(2))
+        .collect();
+    for length in 0..=stream.len() {
+        let input = stream.get(..length).ok_or("missing input prefix")?;
+        let expected = expected_fresh_pair_effects(outputs, discards, input)?;
+        let mut vm = ProfileMachine::from_state(
+            profile,
+            loaded.memory().to_vec(),
+            input.to_vec(),
+            ProfileRegisters::default(),
+        )
+        .map_err(|error| error.to_string())?;
+        let mut actual = FreshPairEffects::default();
+        let outcome = vm
+            .run_traced(steps, &mut |step| {
+                record_fresh_pair_effects(&mut actual, &addresses, step);
+            })
+            .map_err(|error| error.to_string())?;
+        require_equal(&outcome, &RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps,
+        })?;
+        require_equal(&actual, &expected)?;
+        require_equal(&vm.output(), &expected.outputs)?;
+        require_equal(&vm.input_consumed(), &length.min(count))?;
+        for (address, opcode, value) in expected.operands {
+            if opcode == b'p' {
+                require_equal(&vm.memory_word(address), &Ok(value))?;
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn fresh_signed_pairs_preserve_all_cluster_and_eof_boundaries()
+-> Result<(), String> {
+    let schedules: [FreshPairCase<'_>; 6] = [
+        (&[3, 16, 1], &[10, 0, 6, 0], 347),
+        (&[1, 3, 16, 2], &[0, 6, 4, 0, 6], 603),
+        (&[2, 1, 5, 16, 16], &[0, 0, 0, 0, 0, 16], 942),
+        (&[1, 1, 1, 1, 1, 1], &[1, 2, 3, 4, 5, 1, 0], 1292),
+        (&[3, 2, 3, 4, 5, 6, 7], &[0; 8], 1745),
+        (
+            &[3, 16, 16, 16, 16, 16, 16, 16],
+            &[10, 0, 0, 0, 0, 0, 0, 6, 0],
+            2267,
+        ),
+    ];
+    for (outputs, discards, steps) in schedules {
+        verify_fresh_pair_schedule((outputs, discards), steps)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn fresh_signed_pair_schedule_bounds_refuse_before_loading()
+-> Result<(), String> {
+    let profile = current_profile();
+    let invalid: [FreshPairSchedule<'_>; 10] = [
+        (&[1, 1], &[0; 3]),
+        (&[1; 9], &[0; 10]),
+        (&[1, 1, 1], &[0; 3]),
+        (&[1, 1, 1], &[0; 5]),
+        (&[4, 1, 1], &[0; 4]),
+        (&[1, 1, 17], &[0; 4]),
+        (&[1, 0, 1], &[0; 4]),
+        (&[1, 1, 1], &[11, 0, 0, 0]),
+        (&[1, 1, 1], &[0, 0, 7, 0]),
+        (&[1, 1, 1], &[10, 6, 0, usize::MAX]),
+    ];
+    for (outputs, discards) in invalid {
+        require_equal(
+            &layout::build_c23_signed_echo_clusters_source(
+                profile, outputs, discards,
+            ),
+            &Err(layout::C23OperandProbeSourceError::InvalidClusterSchedule),
+        )?;
+    }
+    require_equal(
+        &layout::build_c23_signed_echo_clusters_source(
+            historical_profile(),
+            &[1, 1, 1],
+            &[0; 4],
+        ),
+        &Err(layout::C23OperandProbeSourceError::UnsupportedProfile),
+    )
+}
+
+// Keep two signed read results live across a second conversion. Unlike the
+// ordered echo clusters, reload the first converted word from guest memory
+// only after the second byte has been emitted. A complete 15-trit rotation
+// restores both the stored word and the accumulator; no host value is used.
+fn reverse_saved_signed_source() -> Result<Vec<u8>, String> {
+    let profile = current_profile();
+    let mut source = layout::build_c23_signed_echo_clusters_source(
+        profile, &[1; 4], &[0; 5],
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    require_equal(&source.len(), &749)?;
+    let mut set = |position, opcode| -> Result<(), String> {
+        let byte = u8::try_from(c23_graphical_opcode(position, opcode)?)
+            .map_err(|error| error.to_string())?;
+        *source.get_mut(position).ok_or("missing reload code cell")? = byte;
+        Ok(())
+    };
+    set(66, b'o')?;
+    for position in 250..747 {
+        set(position, b'o')?;
+    }
+    set(250, profile.output_instruction())?;
+    for position in (258usize..=468).step_by(15) {
+        set(position.saturating_sub(3), b'j')?;
+        set(position.saturating_sub(2), b'j')?;
+        set(position, b'*')?;
+    }
+    set(469, profile.output_instruction())?;
+    set(470, b'v')?;
+    layout::admit_c23_probe_graphical_source(&source)
+        .map_err(|error| format!("{error:?}"))?;
+    Ok(source)
+}
+
+fn saved_reload_oracle(
+    bytes: [Option<u8>; 2],
+    schedule: &[u8],
+) -> Vec<(u32, u32)> {
+    let mut selected = 1;
+    let mut rotations = Vec::new();
+    for &index in schedule {
+        if index == selected {
+            continue;
+        }
+        selected = index;
+        let byte = bytes.get(usize::from(index)).copied().flatten();
+        let mut word = scalar_crazy(
+            121,
+            scalar_crazy(
+                7_138_732,
+                byte.map_or_else(|| current_profile().eof_word(), u32::from),
+            ),
+        );
+        for _ in 0usize..15 {
+            word = independent_rotate(word);
+            rotations.push((
+                7_174_486u32.saturating_add(u32::from(index).saturating_mul(6)),
+                word,
+            ));
+        }
+    }
+    rotations
+}
+
+fn verify_saved_signed_case(
+    loaded: &ProfileMachine,
+    (schedule, steps): SavedSignedSchedule<'_>,
+    input: Vec<u8>,
+) -> Result<(), String> {
+    let bytes = [input.first().copied(), input.get(1).copied()];
+    let expected: Vec<_> = schedule
+        .iter()
+        .map(|&index| {
+            bytes
+                .get(usize::from(index))
+                .copied()
+                .flatten()
+                .unwrap_or(255)
+        })
+        .collect();
+    let consumed = input.len().min(2);
+    let mut vm = ProfileMachine::from_state(
+        current_profile(),
+        loaded.memory().to_vec(),
+        input,
+        ProfileRegisters::default(),
+    )
+    .map_err(|error| error.to_string())?;
+    let mut actual_reads = Vec::new();
+    let mut actual_writes = Vec::new();
+    let mut rotations = Vec::new();
+    let outcome = vm
+        .run_traced(steps, &mut |step| {
+            if let Some(value) = step.input {
+                actual_reads.push((step.before.registers.code_pointer, value));
+            }
+            if let Some(byte) = step.output {
+                actual_writes.push((step.before.registers.code_pointer, byte));
+            }
+            if step.before.registers.code_pointer >= 250
+                && step.decoded == Some(b'*')
+            {
+                rotations.push((
+                    step.before.registers.data_pointer,
+                    step.after.registers.accumulator,
+                ));
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    require_equal(&outcome, &RunOutcome::Terminated {
+        reason: Termination::HaltInstruction,
+        steps,
+    })?;
+    require_equal(&vm.input_consumed(), &consumed)?;
+    require_equal(&vm.output(), &expected)?;
+    verify_saved_signed_io(bytes, &expected, (&actual_reads, &actual_writes))?;
+    verify_double_signed_echo_operands(&vm, bytes)?;
+    require_equal(&rotations, &saved_reload_oracle(bytes, schedule))
+}
+
+fn verify_saved_signed_io(
+    bytes: [Option<u8>; 2],
+    expected: &[u8],
+    (actual_reads, actual_writes): SavedSignedIo<'_>,
+) -> Result<(), String> {
+    let expected_reads: Vec<_> =
+        [61, 239]
+            .into_iter()
+            .zip(bytes.map(|byte| {
+                byte.map_or(TraceInput::EndOfInput, TraceInput::Byte)
+            }))
+            .collect();
+    require_equal(&actual_reads, &expected_reads.as_slice())?;
+    require_equal(
+        &actual_writes
+            .iter()
+            .map(|&(_, byte)| byte)
+            .collect::<Vec<_>>(),
+        &expected.to_vec(),
+    )?;
+    require_equal(&actual_writes.iter().all(|&(code, _)| code >= 250), &true)?;
+    Ok(())
+}
+
+#[test]
+fn two_saved_signed_reads_can_emit_in_reverse_order() -> Result<(), String> {
+    let profile = current_profile();
+    let schedule = [1, 0];
+    let source = layout::build_c23_saved_signed_echo_source(profile, &schedule)
+        .map_err(|error| format!("{error:?}"))?;
+    require_equal(&source, &reverse_saved_signed_source()?)?;
+    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
+        .map_err(|error| error.to_string())?;
+    for input in [vec![], vec![0], vec![255], vec![255, 0, 42]]
+        .into_iter()
+        .chain((u8::MIN..=u8::MAX).map(|byte| vec![byte, !byte]))
+    {
+        verify_saved_signed_case(&loaded, (&schedule, 383), input)?;
+    }
+    Ok(())
+}
+
+#[test]
+fn saved_signed_reads_can_alternate_and_preserve_both_words()
+-> Result<(), String> {
+    let profile = current_profile();
+    let alternating: Vec<_> = [0, 1].into_iter().cycle().take(16).collect();
+    let repeated = [vec![1; 15], vec![0]].concat();
+    let schedules: [SavedSignedSchedule<'_>; 3] = [
+        (&[0, 1, 1, 0], 833),
+        (&alternating, 3_764),
+        (&repeated, 395),
+    ];
+    for (schedule, steps) in schedules {
+        let source =
+            layout::build_c23_saved_signed_echo_source(profile, schedule)
+                .map_err(|error| format!("{error:?}"))?;
+        let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
+            .map_err(|error| error.to_string())?;
+        for input in [vec![], vec![128], vec![0, 255], vec![255, 0, 42]] {
+            verify_saved_signed_case(&loaded, (schedule, steps), input)?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn saved_signed_reads_refuse_invalid_schedules() -> Result<(), String> {
+    let too_many = [vec![0; 16], vec![1]].concat();
+    for schedule in [&[][..], &[0], &[1, 1], &[0, 1, 2], &too_many] {
+        require_equal(
+            &layout::build_c23_saved_signed_echo_source(
+                current_profile(),
+                schedule,
+            ),
+            &Err(layout::C23OperandProbeSourceError::InvalidClusterSchedule),
+        )?;
+    }
+    require_equal(
+        &layout::build_c23_saved_signed_echo_source(historical_profile(), &[
+            0, 1,
+        ]),
+        &Err(layout::C23OperandProbeSourceError::UnsupportedProfile),
+    )
+}
+
+fn record_retained_reload(
+    trace: &mut RetainedTrace,
+    address: u32,
+    mut word: u32,
+) {
+    for _ in 0usize..15 {
+        word = independent_rotate(word);
+        trace.operands.push((address, b'*', word));
+    }
+}
+
+fn retained_trace_oracle(
+    schedule: &[layout::SavedSignedEffect],
+    input: &[u8],
+) -> Result<RetainedOracle, String> {
+    use layout::SavedSignedEffect::{Discard, Output, Read};
+    let mut trace = RetainedTrace::default();
+    let mut saved = Vec::new();
+    let mut selected = None;
+    let mut consumed = 0usize;
+    let mut values = Vec::new();
+    for effect in schedule {
+        match *effect {
+            Discard => {
+                let byte = input.get(consumed).copied();
+                consumed = consumed.saturating_add(1);
+                trace.io.push(RetainedIo::Read(
+                    byte.map_or(TraceInput::EndOfInput, TraceInput::Byte),
+                ));
+                selected = None;
+            },
+            Read => {
+                let index = saved.len();
+                let address = 7_174_485u32.saturating_add(
+                    u32::try_from(index)
+                        .map_err(|error| error.to_string())?
+                        .saturating_mul(6),
+                );
+                let byte = input.get(consumed).copied();
+                consumed = consumed.saturating_add(1);
+                values.push(byte.unwrap_or(255));
+                trace.io.push(RetainedIo::Read(
+                    byte.map_or(TraceInput::EndOfInput, TraceInput::Byte),
+                ));
+                let mut word = INITIAL_FIRST;
+                for _ in 0usize..9 {
+                    word = independent_rotate(word);
+                    trace.operands.push((address, b'*', word));
+                }
+                let raw = byte
+                    .map_or_else(|| current_profile().eof_word(), u32::from);
+                let first = scalar_crazy(word, raw);
+                let second = scalar_crazy(INITIAL_SECOND, first);
+                trace.operands.extend([
+                    (address, b'p', first),
+                    (address.saturating_add(1), b'p', second),
+                ]);
+                saved.push([first, second]);
+                selected = Some(index);
+            },
+            Output(ordinal) => {
+                let index = usize::from(ordinal);
+                let pair = saved.get(index).ok_or("unread retained operand")?;
+                if selected != Some(index) {
+                    let address = 7_174_486u32.saturating_add(
+                        u32::try_from(index)
+                            .map_err(|error| error.to_string())?
+                            .saturating_mul(6),
+                    );
+                    let [_, word] = *pair;
+                    record_retained_reload(&mut trace, address, word);
+                    selected = Some(index);
+                }
+                trace.io.push(RetainedIo::Write(
+                    *values.get(index).ok_or("missing retained input")?,
+                ));
+            },
+        }
+    }
+    Ok((trace, saved))
+}
+
+fn verify_retained_schedule(
+    schedule: &[layout::SavedSignedEffect],
+    steps: usize,
+    cells: usize,
+) -> Result<(), String> {
+    let profile = current_profile();
+    let source =
+        layout::build_c23_saved_signed_schedule_source(profile, schedule)
+            .map_err(|error| format!("{error:?}"))?;
+    require_equal(&source.len(), &cells)?;
+    let loaded = ProfileMachine::from_source(profile, &source, Vec::new())
+        .map_err(|error| error.to_string())?;
+    let pattern = [0, 255, 128, 127, 1, 254, 42, 17, 90];
+    let count = schedule
+        .iter()
+        .filter(|effect| {
+            matches!(
+                effect,
+                layout::SavedSignedEffect::Read
+                    | layout::SavedSignedEffect::Discard
+            )
+        })
+        .count();
+    for length in 0..=count.saturating_add(1) {
+        let input = pattern
+            .iter()
+            .copied()
+            .cycle()
+            .take(length)
+            .collect::<Vec<_>>();
+        let (expected, pairs) = retained_trace_oracle(schedule, &input)?;
+        let mut vm = ProfileMachine::from_state(
+            profile,
+            loaded.memory().to_vec(),
+            input,
+            ProfileRegisters::default(),
+        )
+        .map_err(|error| error.to_string())?;
+        let mut actual = RetainedTrace::default();
+        let outcome = vm
+            .run_traced(steps, &mut |step| {
+                if let Some(value) = step.input {
+                    actual.io.push(RetainedIo::Read(value));
+                }
+                if let Some(value) = step.output {
+                    actual.io.push(RetainedIo::Write(value));
+                }
+                let address = step.before.registers.data_pointer;
+                if let Some(opcode @ (b'*' | b'p')) = step.decoded
+                    && address != 122
+                {
+                    actual.operands.push((
+                        address,
+                        opcode,
+                        step.after.registers.accumulator,
+                    ));
+                }
+            })
+            .map_err(|error| error.to_string())?;
+        require_equal(&outcome, &RunOutcome::Terminated {
+            reason: Termination::HaltInstruction,
+            steps,
+        })?;
+        require_equal(
+            &vm.input_consumed(),
+            &length.min(
+                schedule
+                    .iter()
+                    .filter(|effect| {
+                        matches!(
+                            effect,
+                            layout::SavedSignedEffect::Read
+                                | layout::SavedSignedEffect::Discard
+                        )
+                    })
+                    .count(),
+            ),
+        )?;
+        require_equal(&actual, &expected)?;
+        for (index, pair) in pairs.iter().enumerate() {
+            let address =
+                7_174_485usize.saturating_add(index.saturating_mul(6));
+            require_equal(
+                &vm.memory().get(address..address.saturating_add(2)),
+                &Some(pair.as_slice()),
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn retained_signed_schedules_preserve_io_and_all_physical_pairs()
+-> Result<(), String> {
+    use layout::SavedSignedEffect::{Output, Read};
+    let interleaved = [
+        Read,
+        Output(0),
+        Read,
+        Output(1),
+        Output(0),
+        Read,
+        Output(1),
+        Output(1),
+        Output(2),
+        Output(0),
+    ];
+    verify_retained_schedule(&interleaved, 1628, 1877)?;
+    let eight = repeat_n(Read, 8)
+        .chain((0u8..8).rev().map(Output))
+        .collect::<Vec<_>>();
+    verify_retained_schedule(&eight, 8573, 8927)?;
+    let boundary = once(Read)
+        .chain(repeat_n(Output(0), 3))
+        .chain(repeat_n(Read, 7))
+        .chain(repeat_n(Output(7), 6))
+        .chain((0u8..7).rev().map(Output))
+        .collect::<Vec<_>>();
+    verify_retained_schedule(&boundary, 8579, 8927)
+}
+
+#[test]
+fn retained_signed_schedules_preserve_fixed_slot_discard_io()
+-> Result<(), String> {
+    use layout::SavedSignedEffect::{Discard, Output, Read};
+    verify_retained_schedule(
+        &[Read, Discard, Read, Output(1), Output(0)],
+        383,
+        749,
+    )?;
+    let boundary = repeat_n(Discard, 10)
+        .chain(once(Read))
+        .chain(repeat_n(Output(0), 3))
+        .chain(repeat_n(Discard, 6))
+        .chain([Read, Output(1), Output(0)])
+        .collect::<Vec<_>>();
+    verify_retained_schedule(&boundary, 383, 749)
+}
+
+#[test]
+fn retained_signed_schedule_rejects_invalid_effect_order_and_bounds()
+-> Result<(), String> {
+    use layout::SavedSignedEffect::{Discard, Output, Read};
+    let invalid = layout::C23OperandProbeSourceError::InvalidClusterSchedule;
+    let too_many_reads = repeat_n(Read, 9)
+        .chain((0u8..9).rev().map(Output))
+        .collect::<Vec<_>>();
+    let too_many_outputs = [Read, Read]
+        .into_iter()
+        .chain(repeat_n(Output(1), 16))
+        .chain(once(Output(0)))
+        .collect::<Vec<_>>();
+    for schedule in [
+        &[][..],
+        &[Output(0), Read, Read, Output(1)],
+        &[Read, Output(1), Read, Output(0)],
+        &[Read, Output(0), Read, Output(1)],
+        &[Read, Read, Output(0)],
+        &[
+            Read,
+            Output(0),
+            Output(0),
+            Output(0),
+            Output(0),
+            Read,
+            Output(1),
+            Output(0),
+        ],
+        &[Read, Discard, Output(0), Read, Output(1), Output(0)],
+        &[Read, Read, Discard, Output(1), Output(0)],
+        &too_many_reads,
+        &too_many_outputs,
+    ] {
+        require_equal(
+            &layout::build_c23_saved_signed_schedule_source(
+                current_profile(),
+                schedule,
+            ),
+            &Err(invalid),
+        )?;
+    }
+    require_equal(
+        &layout::build_c23_saved_signed_schedule_source(
+            historical_profile(),
+            &[Read, Read, Output(1), Output(0)],
+        ),
+        &Err(layout::C23OperandProbeSourceError::UnsupportedProfile),
+    )
 }
