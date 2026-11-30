@@ -162,17 +162,25 @@ def test_c_abi_parser_rejects_substituted_native_receipt(
         return forged
 
     monkeypatch.setattr(json, "loads", substituted)
-    with pytest.raises(
-        c_abi.CAbiValidationError,
-        match="JSON decoder provider differs from source",
-    ):
-        if entrypoint == "parser":
+    if entrypoint == "parser":
+        with pytest.raises(
+            c_abi.CAbiValidationError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = c_abi.loads_document(changed)
-        elif entrypoint == "text":
+    elif entrypoint == "text":
+        with pytest.raises(
+            c_abi.CAbiValidationError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = c_abi.validate_text(changed)
-        else:
-            source = tmp_path / "forged-abi.json"
-            _ = source.write_text(changed, encoding="utf-8")
+    else:
+        source = tmp_path / "forged-abi.json"
+        _ = source.write_text(changed, encoding="utf-8")
+        with pytest.raises(
+            c_abi.CAbiValidationError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = c_abi.load_document(source)
 
 
@@ -197,17 +205,25 @@ def test_c_abi_parser_rejects_self_restoring_forged_decoder(
         return forged
 
     monkeypatch.setattr(json, "loads", self_restoring)
-    with pytest.raises(
-        c_abi.CAbiValidationError,
-        match="JSON decoder provider differs from source",
-    ):
-        if entrypoint == "parser":
+    if entrypoint == "parser":
+        with pytest.raises(
+            c_abi.CAbiValidationError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = c_abi.loads_document(changed)
-        elif entrypoint == "text":
+    elif entrypoint == "text":
+        with pytest.raises(
+            c_abi.CAbiValidationError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = c_abi.validate_text(changed)
-        else:
-            source = tmp_path / "restoring-abi.json"
-            _ = source.write_text(changed, encoding="utf-8")
+    else:
+        source = tmp_path / "restoring-abi.json"
+        _ = source.write_text(changed, encoding="utf-8")
+        with pytest.raises(
+            c_abi.CAbiValidationError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = c_abi.load_document(source)
 
 
@@ -356,16 +372,22 @@ def test_c_abi_parser_types_unexpected_host_decoder_errors(
         raise fault
 
     monkeypatch.setattr(json, "loads", broken_decoder)
-    with pytest.raises(
-        c_abi.CAbiValidationError, match="invalid JSON host parser failure"
-    ) as caught:
-        if entrypoint == "parser":
+    if entrypoint == "parser":
+        with pytest.raises(
+            c_abi.CAbiValidationError, match="invalid JSON host parser failure"
+        ) as caught:
             _ = c_abi.loads_document(_canonical_text())
-        elif entrypoint == "text":
+    elif entrypoint == "text":
+        with pytest.raises(
+            c_abi.CAbiValidationError, match="invalid JSON host parser failure"
+        ) as caught:
             _ = c_abi.validate_text(_canonical_text())
-        else:
-            source = tmp_path / "abi.json"
-            _ = source.write_text(_canonical_text(), encoding="utf-8")
+    else:
+        source = tmp_path / "abi.json"
+        _ = source.write_text(_canonical_text(), encoding="utf-8")
+        with pytest.raises(
+            c_abi.CAbiValidationError, match="invalid JSON host parser failure"
+        ) as caught:
             _ = c_abi.load_document(source)
     assert caught.value.__cause__ is fault
     assert "ForeignParserFault" in str(caught.value)
@@ -2121,17 +2143,21 @@ def test_guest_abi_ast_rejects_self_restoring_decoder(
         pass
 
     monkeypatch.setattr(json, "loads", self_restoring)
-    with pytest.raises(
-        c_abi_source.SourceAnalysisError,
-        match="decoder provider differs from source",
-    ):
-        if entrypoint == "parser":
+    if entrypoint == "parser":
+        with pytest.raises(
+            c_abi_source.SourceAnalysisError,
+            match="decoder provider differs from source",
+        ):
             _ = c_abi_source._parse_ast_output(actual, Path("input.c"))
-        else:
-            monkeypatch.setattr(
-                c_abi_source, "_require_ast_inputs", accepted_inputs
-            )
-            monkeypatch.setattr(sp, "run", fake_run)
+    else:
+        monkeypatch.setattr(
+            c_abi_source, "_require_ast_inputs", accepted_inputs
+        )
+        monkeypatch.setattr(sp, "run", fake_run)
+        with pytest.raises(
+            c_abi_source.SourceAnalysisError,
+            match="decoder provider differs from source",
+        ):
             _ = c_abi_source._run_ast(Path("input.c"), Path("clang"), "target")
 
 

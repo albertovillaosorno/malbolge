@@ -1897,15 +1897,18 @@ def test_sanitizer_launch_failures_are_typed_without_foreign_hooks(
         raise fault
 
     monkeypatch.setattr(subprocess, "run", raise_host_error)
-    with pytest.raises(
-        harness.SanitizerHarnessError, match="process launch failed"
-    ) as caught:
-        if stage == "compiler":
+    if stage == "compiler":
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="process launch failed"
+        ) as caught:
             _ = harness._run(("clang", "--version"), cwd=tmp_path)  # pyright: ignore[reportPrivateUsage]
-        else:
-            case = harness.SanitizerCase(
-                identifier="launch-fault", source_bytes=b"D", input_bytes=b""
-            )
+    else:
+        case = harness.SanitizerCase(
+            identifier="launch-fault", source_bytes=b"D", input_bytes=b""
+        )
+        with pytest.raises(
+            harness.SanitizerHarnessError, match="process launch failed"
+        ) as caught:
             _ = harness._execute_case(  # pyright: ignore[reportPrivateUsage]
                 tmp_path / "sanitizer.exe", tmp_path, case
             )

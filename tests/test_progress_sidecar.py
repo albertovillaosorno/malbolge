@@ -2645,28 +2645,37 @@ def test_raw_descriptor_cleanup_requires_native_close_receipt(
             context.setattr(os, "fdopen", fail_stream)
         else:
             context.setattr(progress, "FileIO", fail_stream)
-        with pytest.raises(
-            ERROR, match="injected raw ownership failure"
-        ) as captured:
-            if site == "reader":
+        if site == "reader":
+            with pytest.raises(
+                ERROR, match="injected raw ownership failure"
+            ) as captured:
                 _ = progress.read(path)
-            elif site == "writer-lock":
-                opener = cast(
-                    "Callable[[Path], object]",
-                    vars(progress)["_open_regular_writer_lock"],
-                )
+        elif site == "writer-lock":
+            opener = cast(
+                "Callable[[Path], object]",
+                vars(progress)["_open_regular_writer_lock"],
+            )
+            with pytest.raises(
+                ERROR, match="injected raw ownership failure"
+            ) as captured:
                 _ = opener(path)
-            elif site == "temporary":
-                inspect = cast(
-                    "Callable[[int], tuple[int, int]]",
-                    vars(progress)["_temporary_descriptor_identity"],
-                )
+        elif site == "temporary":
+            inspect = cast(
+                "Callable[[int], tuple[int, int]]",
+                vars(progress)["_temporary_descriptor_identity"],
+            )
+            with pytest.raises(
+                ERROR, match="injected raw ownership failure"
+            ) as captured:
                 _ = inspect(opened[0])
-            else:
-                writer = cast(
-                    "PayloadDescriptorWriter",
-                    vars(progress)["_write_payload_descriptor"],
-                )
+        else:
+            writer = cast(
+                "PayloadDescriptorWriter",
+                vars(progress)["_write_payload_descriptor"],
+            )
+            with pytest.raises(
+                ERROR, match="injected raw ownership failure"
+            ) as captured:
                 writer(opened[0], b"bytes")
     assert opened
     assert len(set(opened)) == 1
@@ -3073,13 +3082,14 @@ def test_publisher_rejects_non_native_staged_reader_descriptor(
 
     with monkeypatch.context() as context:
         context.setattr(os, "open", forged_stage_open)
-        with pytest.raises(ERROR, match="native bounded integer"):
-            if publisher == "pointer":
+        if publisher == "pointer":
+            with pytest.raises(ERROR, match="native bounded integer"):
                 _ = progress.write_atomic(sidecar)
-            else:
-                checkpointed = _checkpointed(
-                    sidecar, checkpoint=checkpoint, partial=None
-                )
+        else:
+            checkpointed = _checkpointed(
+                sidecar, checkpoint=checkpoint, partial=None
+            )
+            with pytest.raises(ERROR, match="native bounded integer"):
                 _ = progress.write_checkpoint_generation(
                     checkpointed, checkpoint
                 )
@@ -3120,13 +3130,18 @@ def test_publication_retains_committed_path_on_non_native_directory_descriptor(
 
     with monkeypatch.context() as context:
         context.setattr(os, "open", forged_directory_open)
-        with pytest.raises(progress.ProgressSidecarDurabilityError) as error:
-            if publisher == "pointer":
+        if publisher == "pointer":
+            with pytest.raises(
+                progress.ProgressSidecarDurabilityError
+            ) as error:
                 _ = progress.write_atomic(sidecar)
-            else:
-                checkpointed = _checkpointed(
-                    sidecar, checkpoint=checkpoint, partial=None
-                )
+        else:
+            checkpointed = _checkpointed(
+                sidecar, checkpoint=checkpoint, partial=None
+            )
+            with pytest.raises(
+                progress.ProgressSidecarDurabilityError
+            ) as error:
                 _ = progress.write_checkpoint_generation(
                     checkpointed, checkpoint
                 )
@@ -5772,14 +5787,15 @@ def test_progress_json_decoders_reject_foreign_mapping_without_dispatch(
     with monkeypatch.context() as context:
         context.setattr(ForeignMapping, "items", hostile_items)
         context.setattr(json, "loads", foreign_decoder)
-        with pytest.raises(ERROR, match="must be an object"):
-            if source == "pointer":
+        if source == "pointer":
+            with pytest.raises(ERROR, match="must be an object"):
                 _ = progress.loads(pointer_json)
-            else:
-                decoder = cast(
-                    "Callable[[bytes], object]",
-                    vars(progress)["_decode_portable_checkpoint_document"],
-                )
+        else:
+            decoder = cast(
+                "Callable[[bytes], object]",
+                vars(progress)["_decode_portable_checkpoint_document"],
+            )
+            with pytest.raises(ERROR, match="must be an object"):
                 _ = decoder(b"{}")
     assert not invoked
 
@@ -5862,14 +5878,15 @@ def test_progress_rejects_joint_midcall_json_decoder_forgery(
             if surface == "pointer"
             else "checkpoint JSON decoder providers disagree"
         )
-        with pytest.raises(ERROR, match=diagnostic):
-            if surface == "pointer":
+        if surface == "pointer":
+            with pytest.raises(ERROR, match=diagnostic):
                 _ = progress.loads(cast("str", wire))
-            else:
-                decoder = cast(
-                    "Callable[[bytes], object]",
-                    vars(progress)["_decode_portable_checkpoint_document"],
-                )
+        else:
+            decoder = cast(
+                "Callable[[bytes], object]",
+                vars(progress)["_decode_portable_checkpoint_document"],
+            )
+            with pytest.raises(ERROR, match=diagnostic):
                 _ = decoder(cast("bytes", wire))
 
 
@@ -6077,19 +6094,25 @@ def test_json_decoder_unexpected_faults_remain_typed_and_keep_cause(
             context.setattr(json, "JSONDecoder", FailingReferenceDecoder)
         else:
             context.setattr(json, "loads", failing_loads)
-        with pytest.raises(
-            ERROR,
-            match="invalid checkpoint JSON"
-            if surface == "checkpoint"
-            else "invalid progress JSON",
-        ) as captured:
-            if surface == "checkpoint":
-                decoder = cast(
-                    "Callable[[bytes], object]",
-                    vars(progress)["_decode_portable_checkpoint_document"],
-                )
+        if surface == "checkpoint":
+            decoder = cast(
+                "Callable[[bytes], object]",
+                vars(progress)["_decode_portable_checkpoint_document"],
+            )
+            with pytest.raises(
+                ERROR,
+                match="invalid checkpoint JSON"
+                if surface == "checkpoint"
+                else "invalid progress JSON",
+            ) as captured:
                 _ = decoder(b"{}\n")
-            else:
+        else:
+            with pytest.raises(
+                ERROR,
+                match="invalid checkpoint JSON"
+                if surface == "checkpoint"
+                else "invalid progress JSON",
+            ) as captured:
                 _ = progress.loads(text)
     assert captured.value.__cause__ is failure
 
@@ -9762,13 +9785,12 @@ def test_progress_cleanup_preserves_foreign_staging_replacement(
 
     with monkeypatch.context() as context:
         context.setattr(progress, "_write_payload_descriptor", substitute)
-        with pytest.raises(ERROR, match="temporary"):
-            if kind == TEMP_MUTABLE:
+        if kind == TEMP_MUTABLE:
+            with pytest.raises(ERROR, match="temporary"):
                 _ = progress.write_atomic(sidecar)
-            else:
-                writer = cast(
-                    "ImmutableWriter", vars(progress)["_write_immutable"]
-                )
+        else:
+            writer = cast("ImmutableWriter", vars(progress)["_write_immutable"])
+            with pytest.raises(ERROR, match="temporary"):
                 _ = writer(
                     destination, b"expected-checkpoint", platform=os.name
                 )
@@ -10220,10 +10242,11 @@ def test_staged_reader_close_requires_native_none_receipt(
         context.setattr(os, "open", tracked_open)
         context.setattr(os, "close", forged_close)
         writer = cast("ImmutableWriter", vars(progress)["_write_immutable"])
-        with pytest.raises(ERROR, match="descriptor close failed"):
-            if kind == TEMP_MUTABLE:
+        if kind == TEMP_MUTABLE:
+            with pytest.raises(ERROR, match="descriptor close failed"):
                 _ = progress.write_atomic(sidecar)
-            else:
+        else:
+            with pytest.raises(ERROR, match="descriptor close failed"):
                 _ = writer(destination, b"checkpoint", platform=os.name)
     assert returned == 1
     assert not destination.exists()
@@ -10270,12 +10293,15 @@ def test_staged_reader_false_close_receipt_preserves_primary_error(
         context.setattr(os, "close", forged_close)
         context.setattr(progress, "_read_staged_chunk", fail_staged_read)
         writer = cast("ImmutableWriter", vars(progress)["_write_immutable"])
-        with pytest.raises(
-            ERROR, match="primary staged read refusal"
-        ) as captured:
-            if kind == TEMP_MUTABLE:
+        if kind == TEMP_MUTABLE:
+            with pytest.raises(
+                ERROR, match="primary staged read refusal"
+            ) as captured:
                 _ = progress.write_atomic(sidecar)
-            else:
+        else:
+            with pytest.raises(
+                ERROR, match="primary staged read refusal"
+            ) as captured:
                 _ = writer(destination, b"checkpoint", platform=os.name)
     assert captured.value is primary
     close_receipt = "progress temporary descriptor close receipt must be None"
@@ -15021,13 +15047,14 @@ def test_noncanonical_payload_sync_receipt_rejects_publication(
 
     with monkeypatch.context() as context:
         context.setattr(os, "fsync", forge_regular_sync)
-        with pytest.raises(ERROR, match=r"file sync.*completion receipt"):
-            if member == "pointer":
+        if member == "pointer":
+            with pytest.raises(ERROR, match=r"file sync.*completion receipt"):
                 _ = progress.write_atomic(candidate)
-            else:
-                checkpointed = _checkpointed(
-                    candidate, checkpoint=checkpoint, partial=None
-                )
+        else:
+            checkpointed = _checkpointed(
+                candidate, checkpoint=checkpoint, partial=None
+            )
+            with pytest.raises(ERROR, match=r"file sync.*completion receipt"):
                 _ = progress.write_checkpoint_generation(
                     checkpointed, checkpoint
                 )
@@ -15056,16 +15083,20 @@ def test_noncanonical_directory_sync_receipt_preserves_committed_path(
 
     with monkeypatch.context() as context:
         context.setattr(os, "fsync", forge_directory_sync)
-        with pytest.raises(
-            progress.ProgressSidecarDurabilityError,
-            match="durability confirmation failed",
-        ) as caught:
-            if member == "pointer":
+        if member == "pointer":
+            with pytest.raises(
+                progress.ProgressSidecarDurabilityError,
+                match="durability confirmation failed",
+            ) as caught:
                 _ = progress.write_atomic(candidate)
-            else:
-                checkpointed = _checkpointed(
-                    candidate, checkpoint=checkpoint, partial=None
-                )
+        else:
+            checkpointed = _checkpointed(
+                candidate, checkpoint=checkpoint, partial=None
+            )
+            with pytest.raises(
+                progress.ProgressSidecarDurabilityError,
+                match="durability confirmation failed",
+            ) as caught:
                 _ = progress.write_checkpoint_generation(
                     checkpointed, checkpoint
                 )
@@ -15423,13 +15454,14 @@ def test_noncanonical_payload_flush_receipt_rejects_publication(
 
     with monkeypatch.context() as context:
         context.setattr(os, "fdopen", forge_flush_stream)
-        with pytest.raises(ERROR, match=r"file flush.*completion receipt"):
-            if member == "pointer":
+        if member == "pointer":
+            with pytest.raises(ERROR, match=r"file flush.*completion receipt"):
                 _ = progress.write_atomic(candidate)
-            else:
-                checkpointed = _checkpointed(
-                    candidate, checkpoint=checkpoint, partial=None
-                )
+        else:
+            checkpointed = _checkpointed(
+                candidate, checkpoint=checkpoint, partial=None
+            )
+            with pytest.raises(ERROR, match=r"file flush.*completion receipt"):
                 _ = progress.write_checkpoint_generation(
                     checkpointed, checkpoint
                 )
@@ -15478,15 +15510,18 @@ def test_payload_stream_rejects_sync_on_unrelated_descriptor(
     try:
         with monkeypatch.context() as context:
             context.setattr(os, "fdopen", misbind)
-            with pytest.raises(
-                ERROR, match="payload stream descriptor changed"
-            ):
-                if member == "pointer":
+            if member == "pointer":
+                with pytest.raises(
+                    ERROR, match="payload stream descriptor changed"
+                ):
                     _ = progress.write_atomic(candidate)
-                else:
-                    checkpointed = _checkpointed(
-                        candidate, checkpoint=checkpoint, partial=None
-                    )
+            else:
+                checkpointed = _checkpointed(
+                    candidate, checkpoint=checkpoint, partial=None
+                )
+                with pytest.raises(
+                    ERROR, match="payload stream descriptor changed"
+                ):
                     _ = progress.write_checkpoint_generation(
                         checkpointed, checkpoint
                     )

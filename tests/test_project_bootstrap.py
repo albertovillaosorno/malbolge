@@ -6884,17 +6884,18 @@ def test_toolchain_import_rejects_linked_parent_before_copy(
     source = tmp_path / "native"
     source.mkdir()
     destination = parent / GIT_VERSION
-    with pytest.raises(project.InitializationError, match="parent path"):
-        if component == "git":
-            executable = source / "git"
-            _ = executable.write_bytes(GIT_BYTES)
+    if component == "git":
+        executable = source / "git"
+        _ = executable.write_bytes(GIT_BYTES)
+        with pytest.raises(project.InitializationError, match="parent path"):
             _ = project.import_git_installation(
                 executable, source, destination, windows=False
             )
-        else:
-            source_bin = source / "bin"
-            source_bin.mkdir()
-            _ = (source_bin / "cargo").write_bytes(RUST_CARGO_BYTES)
+    else:
+        source_bin = source / "bin"
+        source_bin.mkdir()
+        _ = (source_bin / "cargo").write_bytes(RUST_CARGO_BYTES)
+        with pytest.raises(project.InitializationError, match="parent path"):
             _ = project.import_rust_toolchain(
                 source, destination, tool_ids=("cargo",), windows=False
             )

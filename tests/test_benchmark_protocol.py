@@ -659,14 +659,17 @@ def test_benchmark_read_rejects_forged_native_mode_in_all_file_receipts(
 
     monkeypatch.setattr(Path, "lstat", forged_lstat)
     monkeypatch.setattr(os, "fstat", forged_fstat)
-    with pytest.raises(
-        validator.BenchmarkProtocolError, match="native stat fields"
-    ):
-        if position == "opened":
+    if position == "opened":
+        with pytest.raises(
+            validator.BenchmarkProtocolError, match="native stat fields"
+        ):
             _ = validator._read_utf8(  # pyright: ignore[reportPrivateUsage]
                 protocol, "benchmark protocol", admitted
             )
-        else:
+    else:
+        with pytest.raises(
+            validator.BenchmarkProtocolError, match="native stat fields"
+        ):
             _ = validator._regular_file_status(  # pyright: ignore[reportPrivateUsage]
                 protocol, "benchmark protocol"
             )
@@ -745,14 +748,17 @@ def test_benchmark_stat_receipts_are_native_before_field_access(
     monkeypatch.setattr(os, "open", tracked_open)
     monkeypatch.setattr(Path, "lstat", forged_lstat)
     monkeypatch.setattr(os, "fstat", forged_fstat)
-    with pytest.raises(
-        validator.BenchmarkProtocolError, match="native stat receipt"
-    ):
-        if admitted is None:
+    if admitted is None:
+        with pytest.raises(
+            validator.BenchmarkProtocolError, match="native stat receipt"
+        ):
             _ = validator._regular_file_status(  # pyright: ignore[reportPrivateUsage]
                 protocol, context
             )
-        else:
+    else:
+        with pytest.raises(
+            validator.BenchmarkProtocolError, match="native stat receipt"
+        ):
             _ = validator._read_utf8(  # pyright: ignore[reportPrivateUsage]
                 protocol, context, admitted
             )

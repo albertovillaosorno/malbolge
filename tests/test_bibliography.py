@@ -823,13 +823,16 @@ def test_bibliography_walk_rejects_unbound_discovery_receipts(
             yield root, ["unvisited"], []
 
     monkeypatch.setattr(Path, "walk", forged_walk)
-    with pytest.raises(
-        validator.BibliographyValidationError, match=r"bibliography.*walk"
-    ):
-        if scanner == "catalog":
+    if scanner == "catalog":
+        with pytest.raises(
+            validator.BibliographyValidationError, match=r"bibliography.*walk"
+        ):
             _ = validator._walk_paths(root)  # pyright: ignore[reportPrivateUsage]
-        else:
-            monkeypatch.setattr(validator, "ROOT", root)
+    else:
+        monkeypatch.setattr(validator, "ROOT", root)
+        with pytest.raises(
+            validator.BibliographyValidationError, match=r"bibliography.*walk"
+        ):
             _ = validator._durable_reference_paths()  # pyright: ignore[reportPrivateUsage]
 
 

@@ -876,18 +876,22 @@ def test_target_profile_json_writer_cannot_forge_identity_or_manifest(
             patch.setattr(json, "JSONEncoder", ForgedEncoder)
         if provider in {"dumps-only", "joint"}:
             patch.setattr(json, "dumps", forged_dumps)
-        with pytest.raises(
-            validator.ProfileValidationError,
-            match="profile JSON writer differs from source",
-        ):
-            if entrypoint == "identity":
-                profile = cast("dict[str, object]", document["profiles"])[
-                    CURRENT_PROFILE
-                ]
+        if entrypoint == "identity":
+            profile = cast("dict[str, object]", document["profiles"])[
+                CURRENT_PROFILE
+            ]
+            with pytest.raises(
+                validator.ProfileValidationError,
+                match="profile JSON writer differs from source",
+            ):
                 _ = validator._canonical_identity_bytes(  # pyright: ignore[reportPrivateUsage]
                     CURRENT_PROFILE, cast("dict[str, object]", profile), 2
                 )
-            else:
+        else:
+            with pytest.raises(
+                validator.ProfileValidationError,
+                match="profile JSON writer differs from source",
+            ):
                 _ = validator.render_profile_fingerprint_manifest(document)
 
 
@@ -982,15 +986,23 @@ def test_profile_json_parser_binds_native_receipts_to_original_text(
 
     monkeypatch.setattr(json, "loads", forged_loads)
 
-    with pytest.raises(
-        validator.ProfileValidationError,
-        match="JSON decoder provider differs from source",
-    ):
-        if entrypoint == "text":
+    if entrypoint == "text":
+        with pytest.raises(
+            validator.ProfileValidationError,
+            match="JSON decoder provider differs from source",
+        ):
             validator.validate_text(source)
-        elif entrypoint == "file":
+    elif entrypoint == "file":
+        with pytest.raises(
+            validator.ProfileValidationError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = validator.load_document(PROFILE_PATH)
-        else:
+    else:
+        with pytest.raises(
+            validator.ProfileValidationError,
+            match="JSON decoder provider differs from source",
+        ):
             _ = validator.loads_document(source)
 
 

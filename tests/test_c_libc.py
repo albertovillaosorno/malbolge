@@ -271,14 +271,17 @@ def test_libc_json_parser_rejects_substituted_native_routine_semantics(
         return forged
 
     monkeypatch.setattr(json, "loads", forged_loads)
-    with pytest.raises(
-        c_libc.CLibcValidationError, match="JSON decoder provider differs"
-    ):
-        if entrypoint == "text":
+    if entrypoint == "text":
+        with pytest.raises(
+            c_libc.CLibcValidationError, match="JSON decoder provider differs"
+        ):
             _ = c_libc.loads_document(source)
-        else:
-            path = tmp_path / "libc.json"
-            _ = path.write_text(source, encoding="utf-8")
+    else:
+        path = tmp_path / "libc.json"
+        _ = path.write_text(source, encoding="utf-8")
+        with pytest.raises(
+            c_libc.CLibcValidationError, match="JSON decoder provider differs"
+        ):
             _ = c_libc.load_document(path)
 
 
@@ -301,14 +304,17 @@ def test_libc_json_parser_rejects_self_restoring_forgery(
         return forged
 
     monkeypatch.setattr(json, "loads", restore_and_forge)
-    with pytest.raises(
-        c_libc.CLibcValidationError, match="JSON decoder provider differs"
-    ):
-        if entrypoint == "text":
+    if entrypoint == "text":
+        with pytest.raises(
+            c_libc.CLibcValidationError, match="JSON decoder provider differs"
+        ):
             _ = c_libc.loads_document(source)
-        else:
-            path = tmp_path / "libc.json"
-            _ = path.write_text(source, encoding="utf-8")
+    else:
+        path = tmp_path / "libc.json"
+        _ = path.write_text(source, encoding="utf-8")
+        with pytest.raises(
+            c_libc.CLibcValidationError, match="JSON decoder provider differs"
+        ):
             _ = c_libc.load_document(path)
 
 
